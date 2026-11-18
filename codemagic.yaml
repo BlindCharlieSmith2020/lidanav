@@ -1,0 +1,44 @@
+# Codemagic alternative to GitHub Actions. Builds an UNSIGNED Lidanav.ipa that you sign
+# yourself with Sideloadly or AltStore using a free Apple Account.
+workflows:
+  lidanav-unsigned:
+    name: Lidanav unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+    scripts:
+      - name: Unit tests for the core logic
+        script: cd LidanavCore && swift test
+      - name: Install XcodeGen and generate the project
+        script: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build the app without signing
+        script: |
+          set -o pipefail
+          xcodebuild \
+            -project Lidanav.xcodeproj \
+            -scheme Lidanav \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tail -n 60
+      - name: Package Lidanav.ipa
+        script: |
+          rm -rf Payload Lidanav.ipa
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Lidanav.app Payload/
+          zip -qry Lidanav.ipa Payload
+    artifacts:
+      - Lidanav.ipa

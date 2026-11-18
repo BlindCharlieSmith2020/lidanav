@@ -1,0 +1,8 @@
+.build/
+build/
+*.xcodeproj/
+Payload/
+*.ipa
+DerivedData/
+.DS_Store
+LidanavCore/.build/
