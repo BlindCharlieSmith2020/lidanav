@@ -6,6 +6,11 @@ import UIKit
 @MainActor
 final class PowerMonitor {
     var onChange: (@MainActor (PowerDecision) -> Void)?
+    var hapticStyle: HapticStyle = .classic {
+        didSet {
+            if hapticStyle != oldValue { evaluate(force: true) }
+        }
+    }
     private(set) var decision = PowerPolicy.decide(thermal: .nominal, lowPowerMode: false, batteryLevel: nil)
     private var observers: [NSObjectProtocol] = []
 
@@ -44,7 +49,7 @@ final class PowerMonitor {
         let level = UIDevice.current.batteryLevel   // -1 when unknown
         let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
         let new = PowerPolicy.decide(thermal: thermal, lowPowerMode: info.isLowPowerModeEnabled,
-                                     batteryLevel: charging ? nil : level)
+                                     batteryLevel: charging ? nil : level, hapticStyle: hapticStyle)
         if force || new != decision {
             decision = new
             onChange?(new)

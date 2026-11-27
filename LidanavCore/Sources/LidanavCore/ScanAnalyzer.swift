@@ -9,6 +9,8 @@ public struct ScanSettings: Equatable, Sendable {
     public var coneDegrees: Double = 8
     public var headHeightEnabled: Bool = true
     public var minimumConfidence: DepthConfidence = .medium
+    /// Virtual cane calibration, used to sample the tip even in Classic style (Classic simply ignores it).
+    public var cane: CaneCalibration = CaneCalibration()
 
     public static let coneRange: ClosedRange<Double> = 2...30
 
@@ -28,15 +30,18 @@ public struct ScanResult: Equatable, Sendable {
     public var dropOff: DropOffResult?
     /// True when there was essentially no usable depth in the beam.
     public var noDepth: Bool
+    /// Reading at the virtual cane tip, when it could be computed.
+    public var tip: CaneTipSample?
 
     public init(mainDistance: Float?, validFraction: Float, headAlert: Bool, headDistance: Float?,
-                dropOff: DropOffResult?, noDepth: Bool) {
+                dropOff: DropOffResult?, noDepth: Bool, tip: CaneTipSample? = nil) {
         self.mainDistance = mainDistance
         self.validFraction = validFraction
         self.headAlert = headAlert
         self.headDistance = headDistance
         self.dropOff = dropOff
         self.noDepth = noDepth
+        self.tip = tip
     }
 }
 
@@ -57,10 +62,19 @@ public struct ScanAnalyzer: Sendable {
     }
 
     public func analyze(grid: DepthGrid, settings: ScanSettings, cameraTiltDegrees: Double,
-                        viewToSensor: (Double, Double) -> (Double, Double)) -> ScanResult {
+                        viewToSensor: (Double, Double) -> (Double, Double),
+                        meshHit: MeshHit? = nil) -> ScanResult {
         var options = DepthSamplerOptions()
         options.minimumConfidence = settings.minimumConfidence
         options.maximumDepth = max(settings.range + 1, 3)
+
+        func withTip(_ result: ScanResult) -> ScanResult {
+            var r = result
+            r.tip = CaneTipSampler.sample(grid: grid, geometry: geometry, calibration: settings.cane,
+                                          cameraTiltDegrees: cameraTiltDegrees, viewToSensor: viewToSensor,
+                                          meshHit: meshHit, minimumConfidence: settings.minimumConfidence)
+            return r
+        }
 
         func sensorRect(_ r: NormalizedRect) -> NormalizedRect {
             let corners = [viewToSensor(r.minX, r.minY), viewToSensor(r.maxX, r.minY),
@@ -83,9 +97,9 @@ public struct ScanAnalyzer: Sendable {
                 headAlert = headDetector.shouldAlert(headDistance: headDistance, mainDistance: main.distance,
                                                      range: settings.range, cameraTiltDegrees: cameraTiltDegrees)
             }
-            return ScanResult(mainDistance: main.distance, validFraction: main.validFraction,
+            return withTip(ScanResult(mainDistance: main.distance, validFraction: main.validFraction,
                               headAlert: headAlert, headDistance: headDistance, dropOff: nil,
-                              noDepth: main.validFraction < noDepthFraction)
+                              noDepth: main.validFraction < noDepthFraction))
 
         case .dropOff:
             // Profile from the bottom of the view (near ground) to the top (far ground), centre column.
@@ -111,8 +125,8 @@ public struct ScanAnalyzer: Sendable {
             let ahead = DepthSampler.sample(grid, region: sensorRect(geometry.coneRegion(coneDegrees: 12)), options: options)
             let drop = dropDetector.evaluate(samples, cameraTiltDegrees: cameraTiltDegrees)
             let fraction = Float(valid) / Float(bins)
-            return ScanResult(mainDistance: ahead.distance, validFraction: fraction, headAlert: false,
-                              headDistance: nil, dropOff: drop, noDepth: fraction < 0.2)
+            return withTip(ScanResult(mainDistance: ahead.distance, validFraction: fraction, headAlert: false,
+                              headDistance: nil, dropOff: drop, noDepth: fraction < 0.2))
         }
     }
 }

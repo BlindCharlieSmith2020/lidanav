@@ -24,7 +24,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, minHeight: 64)
                 }
                 .buttonStyle(.bordered)
-                .accessibilityHint("Range, beam width, speech, tones and safety information.")
+                .accessibilityHint("Cane feel, length, sensitivity, haptic test, range, speech, tones and safety information.")
             }
             .padding()
             .navigationTitle("Lidanav")

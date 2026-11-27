@@ -3,19 +3,78 @@ import CoreHaptics
 import LidanavCore
 import QuartzCore
 
-/// Plays Lidanav's vibration language with Core Haptics:
-/// - cane taps: a tap rhythm that gets faster and stronger as things get closer,
+/// Demo sensations on the haptic test screen. Each one has a spoken name.
+enum HapticDemo: String, CaseIterable, Identifiable {
+    case smoothFloor, roughGround, sweepTap, clack, press, dropOff, stepUp, headHeight, classicTaps, noDepth
+
+    var id: String { rawValue }
+
+    var spokenName: String {
+        switch self {
+        case .smoothFloor: return "Smooth floor"
+        case .roughGround: return "Rough ground, grass or gravel"
+        case .sweepTap: return "Two-point touch tap"
+        case .clack: return "Obstacle clack"
+        case .press: return "Resting on an obstacle"
+        case .dropOff: return "Drop-off, a fall then a thud"
+        case .stepUp: return "Step up"
+        case .headHeight: return "Head-height warning"
+        case .classicTaps: return "Classic cane taps"
+        case .noDepth: return "No depth"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .smoothFloor:
+            return "A soft, fine, low rumble, like the tip sliding on a smooth floor."
+        case .roughGround:
+            return "A grainier rumble with little ticks, like grass or gravel."
+        case .sweepTap:
+            return "A crisp tap, like the cane tapping the ground at the end of a sweep."
+        case .clack:
+            return "A sharp, strong clack, like the tip hitting a hard object, then a short press."
+        case .press:
+            return "A firm, steady press, like the cane resting against something."
+        case .dropOff:
+            return "The rumble fades to almost nothing, then a soft thud, like the tip dropping off a kerb."
+        case .stepUp:
+            return "A bump, like the tip riding up a step."
+        case .headHeight:
+            return "A distinct double pulse. A cane cannot feel overhangs, so this warning stays separate."
+        case .classicTaps:
+            return "The original Lidanav 1.0 feel: three taps that get a little faster."
+        case .noDepth:
+            return "A long soft buzz that fades. Lidanav cannot see any depth."
+        }
+    }
+}
+
+/// Plays Lidanav's vibration language with Core Haptics.
+///
+/// Classic style (1.0):
+/// - cane taps that get faster and stronger as things get closer,
 /// - a continuous buzz when something is very close,
-/// - a double buzz for a drop-off (kerb or step down),
+/// - a double buzz for a drop-off,
 /// - a quick triple tap for a head-height obstacle,
 /// - a long soft buzz every 2 seconds when there is no usable depth.
-/// Optional audio tones follow the same patterns (higher pitch = closer).
+///
+/// Cane style (1.1):
+/// - a low rolling rumble that changes with the surface,
+/// - a clack then a press on an obstacle,
+/// - a fall to silence then a soft thud for a drop-off,
+/// - a bump for a step up,
+/// - a crisp tap at each sweep end in two-point touch,
+/// - a distinct double pulse for head-height or overhangs.
+/// Optional audio tones follow the same patterns in Classic style.
 final class HapticController {
     struct State: Equatable {
+        var style: HapticStyle = .classic
         var cue: HapticCue = .silent
         var dropOff = false
         var headAlert = false
         var warning = false
+        var cane = CaneHapticState.idle
     }
 
     static var isSupported: Bool { CHHapticEngine.capabilitiesForHardware().supportsHaptics }
@@ -28,13 +87,15 @@ final class HapticController {
     private var state = State()
     private var tonesEnabled = false
     private var scheduler = TapScheduler()
+    private var textureScheduler = TapScheduler()
     private var lastDropOff: Double = 0
     private var lastHead: Double = 0
     private var lastWarning: Double = 0
+    private var lastCaneEventSeq: UInt64 = 0
 
-    // Pattern timing (seconds).
     private let dropOffRepeat = 0.8
-    private let headRepeat = 0.6
+    private let classicHeadRepeat = 0.6
+    private let caneHeadRepeat = 0.7
     private let warningRepeat = 2.0
 
     func start(tones: Bool) throws {
@@ -60,6 +121,8 @@ final class HapticController {
             self.engine = engine
             continuousPlayer = try makeContinuousPlayer(engine)
             scheduler.reset()
+            textureScheduler.reset()
+            lastCaneEventSeq = 0
 
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now(), repeating: .milliseconds(10), leeway: .milliseconds(2))
@@ -94,13 +157,29 @@ final class HapticController {
         }
     }
 
+    /// Plays one named sensation for the haptic test screen, and stops any continuous rumble first.
+    func playDemo(_ demo: HapticDemo) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.stopContinuous()
+            self.playDemoPattern(demo)
+        }
+    }
+
     // MARK: - Tick
 
     private func tick() {
         guard engine != nil else { return }
         let now = CACurrentMediaTime()
         let s = state
+        if s.style == .cane {
+            tickCane(s, now: now)
+        } else {
+            tickClassic(s, now: now)
+        }
+    }
 
+    private func tickClassic(_ s: State, now: Double) {
         if s.warning {
             stopContinuous()
             scheduler.reset()
@@ -115,29 +194,77 @@ final class HapticController {
             scheduler.reset()
             if now - lastDropOff >= dropOffRepeat {
                 lastDropOff = now
-                playDoubleBuzz()
+                playClassicDoubleBuzz()
             }
             return
         }
-        if s.headAlert, now - lastHead >= headRepeat {
+        if s.headAlert, now - lastHead >= classicHeadRepeat {
             lastHead = now
             stopContinuous()
             scheduler.reset()
-            playHeadAlert()
+            playClassicHeadAlert()
             return
         }
         if s.headAlert, now - lastHead < 0.25 {
-            return   // let the head pattern finish before taps resume
+            return
         }
 
         if s.cue.continuous {
             scheduler.reset()
-            runContinuous(intensity: s.cue.intensity, closeness: s.cue.closeness)
+            runContinuous(intensity: s.cue.intensity, sharpness: s.cue.sharpness)
             return
         }
         stopContinuous()
         if scheduler.shouldTap(now: now, interval: s.cue.interval) {
             playTap(s.cue)
+        }
+    }
+
+    private func tickCane(_ s: State, now: Double) {
+        // Head-height stays a separate double pulse, because a cane cannot feel overhangs.
+        if s.headAlert, now - lastHead >= caneHeadRepeat {
+            lastHead = now
+            stopContinuous()
+            textureScheduler.reset()
+            playHeadDoublePulse()
+            return
+        }
+        if s.headAlert, now - lastHead < 0.22 {
+            return
+        }
+
+        if s.warning, s.cane.contact == .none {
+            stopContinuous()
+            textureScheduler.reset()
+            if now - lastWarning >= warningRepeat {
+                lastWarning = now
+                playWarning()
+            }
+            return
+        }
+
+        if s.cane.event != .none, s.cane.eventSequence != lastCaneEventSeq {
+            lastCaneEventSeq = s.cane.eventSequence
+            playCaneEvent(s.cane.event, hardness: s.cane.hardness)
+        }
+
+        switch s.cane.surface {
+        case .silence:
+            stopContinuous()
+            textureScheduler.reset()
+        case .falling:
+            // Near silence while the tip drops, so the thud afterwards is clear.
+            runContinuous(intensity: 0.03, sharpness: 0.05)
+            textureScheduler.reset()
+        case .sliding(let intensity, let sharpness, let tickInterval, let tickIntensity):
+            runContinuous(intensity: intensity, sharpness: sharpness)
+            if let tickInterval, tickIntensity > 0.04,
+               textureScheduler.shouldTap(now: now, interval: tickInterval) {
+                play(events: [transient(at: 0, intensity: tickIntensity, sharpness: min(1, sharpness + 0.2))])
+            }
+        case .pressing(let intensity, let sharpness):
+            runContinuous(intensity: intensity, sharpness: sharpness)
+            textureScheduler.reset()
         }
     }
 
@@ -151,7 +278,7 @@ final class HapticController {
         play(events: events)
     }
 
-    private func playDoubleBuzz() {
+    private func playClassicDoubleBuzz() {
         var events: [CHHapticEvent] = []
         for start in [0.0, 0.18] {
             events.append(CHHapticEvent(eventType: .hapticContinuous, parameters: [
@@ -163,11 +290,20 @@ final class HapticController {
         play(events: events)
     }
 
-    private func playHeadAlert() {
+    private func playClassicHeadAlert() {
         var events: [CHHapticEvent] = []
         for start in [0.0, 0.07, 0.14] {
             events.append(transient(at: start, intensity: 1.0, sharpness: 1.0))
             if tonesEnabled { events.append(tone(at: start, duration: 0.04, pitch: 0.9, volume: 0.5)) }
+        }
+        play(events: events)
+    }
+
+    private func playHeadDoublePulse() {
+        var events: [CHHapticEvent] = []
+        for start in [0.0, 0.10] {
+            events.append(transient(at: start, intensity: 1.0, sharpness: 1.0))
+            if tonesEnabled { events.append(tone(at: start, duration: 0.04, pitch: 0.95, volume: 0.55)) }
         }
         play(events: events)
     }
@@ -178,7 +314,6 @@ final class HapticController {
             CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.0)
         ], relativeTime: 0, duration: 0.5)]
         if tonesEnabled { events.append(tone(at: 0, duration: 0.5, pitch: -1.0, volume: 0.4)) }
-        // Fade out so it feels like a soft "wobble", unlike any tap or buzz.
         let fade = CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: [
             .init(relativeTime: 0, value: 1.0),
             .init(relativeTime: 0.5, value: 0.2)
@@ -186,12 +321,119 @@ final class HapticController {
         play(events: events, curves: [fade])
     }
 
-    // MARK: - Continuous (very close)
+    private func playCaneEvent(_ event: CaneEvent, hardness: Float) {
+        let h = min(1, max(0, hardness))
+        switch event {
+        case .none:
+            break
+        case .clack:
+            let intensity = 0.72 + 0.28 * h
+            let sharpness = 0.85 + 0.15 * h
+            var events = [transient(at: 0, intensity: intensity, sharpness: sharpness)]
+            events.append(CHHapticEvent(eventType: .hapticContinuous, parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity * 0.7),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.4 + 0.3 * h)
+            ], relativeTime: 0.02, duration: 0.06))
+            play(events: events)
+        case .thud:
+            let events = [CHHapticEvent(eventType: .hapticContinuous, parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.5),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.18)
+            ], relativeTime: 0, duration: 0.08)]
+            let fade = CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: [
+                .init(relativeTime: 0, value: 1.0),
+                .init(relativeTime: 0.08, value: 0.15)
+            ], relativeTime: 0)
+            play(events: events, curves: [fade])
+        case .bump:
+            play(events: [
+                transient(at: 0, intensity: 0.7, sharpness: 0.55),
+                transient(at: 0.04, intensity: 0.4, sharpness: 0.4)
+            ])
+        case .sweepTap:
+            play(events: [transient(at: 0, intensity: 0.78, sharpness: 0.72)])
+        }
+    }
+
+    private func playDemoPattern(_ demo: HapticDemo) {
+        switch demo {
+        case .smoothFloor:
+            playSlidingPreview(intensity: 0.16, sharpness: 0.12, duration: 1.4, ticks: nil)
+        case .roughGround:
+            playSlidingPreview(intensity: 0.28, sharpness: 0.62, duration: 1.4,
+                               ticks: (interval: 0.07, intensity: 0.45, sharpness: 0.75))
+        case .sweepTap:
+            playCaneEvent(.sweepTap, hardness: 0.6)
+        case .clack:
+            playCaneEvent(.clack, hardness: 0.9)
+            // A short press after the clack, so it matches a real contact.
+            let press = [CHHapticEvent(eventType: .hapticContinuous, parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.7),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5)
+            ], relativeTime: 0.08, duration: 0.7)]
+            play(events: press)
+        case .press:
+            play(events: [CHHapticEvent(eventType: .hapticContinuous, parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.7),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5)
+            ], relativeTime: 0, duration: 1.2)])
+        case .dropOff:
+            let rumble = CHHapticEvent(eventType: .hapticContinuous, parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.22),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.15)
+            ], relativeTime: 0, duration: 0.35)
+            let fade = CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: [
+                .init(relativeTime: 0, value: 1.0),
+                .init(relativeTime: 0.25, value: 0.0)
+            ], relativeTime: 0)
+            play(events: [rumble], curves: [fade])
+            let thud = CHHapticEvent(eventType: .hapticContinuous, parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.5),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.18)
+            ], relativeTime: 0.42, duration: 0.08)
+            let thudFade = CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: [
+                .init(relativeTime: 0, value: 1.0),
+                .init(relativeTime: 0.08, value: 0.15)
+            ], relativeTime: 0.42)
+            play(events: [thud], curves: [thudFade])
+        case .stepUp:
+            playCaneEvent(.bump, hardness: 0.5)
+        case .headHeight:
+            playHeadDoublePulse()
+        case .classicTaps:
+            play(events: [
+                transient(at: 0, intensity: 0.4, sharpness: 0.4),
+                transient(at: 0.35, intensity: 0.6, sharpness: 0.55),
+                transient(at: 0.58, intensity: 0.85, sharpness: 0.8)
+            ])
+        case .noDepth:
+            playWarning()
+        }
+    }
+
+    private func playSlidingPreview(intensity: Float, sharpness: Float, duration: TimeInterval,
+                                    ticks: (interval: Double, intensity: Float, sharpness: Float)?) {
+        let rumble = CHHapticEvent(eventType: .hapticContinuous, parameters: [
+            CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+            CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+        ], relativeTime: 0, duration: duration)
+        var events = [rumble]
+        if let ticks {
+            var t = 0.08
+            while t < duration {
+                events.append(transient(at: t, intensity: ticks.intensity, sharpness: ticks.sharpness))
+                t += ticks.interval
+            }
+        }
+        play(events: events)
+    }
+
+    // MARK: - Continuous
 
     private func makeContinuousPlayer(_ engine: CHHapticEngine) throws -> CHHapticAdvancedPatternPlayer {
         var events = [CHHapticEvent(eventType: .hapticContinuous, parameters: [
             CHHapticEventParameter(parameterID: .hapticIntensity, value: 1.0),
-            CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5)
+            CHHapticEventParameter(parameterID: .hapticSharpness, value: 1.0)
         ], relativeTime: 0, duration: 30)]
         if tonesEnabled {
             events.append(CHHapticEvent(eventType: .audioContinuous, parameters: [
@@ -205,7 +447,7 @@ final class HapticController {
         return player
     }
 
-    private func runContinuous(intensity: Float, closeness: Float) {
+    private func runContinuous(intensity: Float, sharpness: Float) {
         guard let player = continuousPlayer else { return }
         if !continuousRunning {
             do {
@@ -215,8 +457,11 @@ final class HapticController {
                 return
             }
         }
+        let i = max(0, min(1, intensity))
+        let s = max(0, min(1, sharpness))
         try? player.sendParameters([
-            CHHapticDynamicParameter(parameterID: .hapticIntensityControl, value: intensity, relativeTime: 0)
+            CHHapticDynamicParameter(parameterID: .hapticIntensityControl, value: i, relativeTime: 0),
+            CHHapticDynamicParameter(parameterID: .hapticSharpnessControl, value: s, relativeTime: 0)
         ], atTime: CHHapticTimeImmediate)
     }
 

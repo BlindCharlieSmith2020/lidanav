@@ -21,17 +21,36 @@ final class SettingsStore: ObservableObject {
     /// 0 = all depth, 1 = medium and high (normal), 2 = high only.
     @Published var confidence: Int { didSet { defaults.set(confidence, forKey: Keys.confidence) } }
 
+    @Published var hapticStyle: HapticStyle { didSet { defaults.set(hapticStyle.rawValue, forKey: Keys.style) } }
+    @Published var sweepTechnique: SweepTechnique { didSet { defaults.set(sweepTechnique.rawValue, forKey: Keys.technique) } }
+    /// Metres, 0.9...1.7.
+    @Published var caneLength: Double { didSet { defaults.set(caneLength, forKey: Keys.caneLength) } }
+    /// Degrees below the horizon, used when `matchPhoneTilt` is off.
+    @Published var pointingAngle: Double { didSet { defaults.set(pointingAngle, forKey: Keys.pointingAngle) } }
+    @Published var matchPhoneTilt: Bool { didSet { defaults.set(matchPhoneTilt, forKey: Keys.matchTilt) } }
+    /// 0.2...1.
+    @Published var sensitivity: Double { didSet { defaults.set(sensitivity, forKey: Keys.sensitivity) } }
+    /// 0...1.
+    @Published var textureStrength: Double { didSet { defaults.set(textureStrength, forKey: Keys.texture) } }
+
     enum Keys {
         static let mode = "mode", range = "range", cone = "coneDegrees", strength = "hapticStrength"
         static let head = "headHeight", speech = "speech", speechInterval = "speechInterval"
         static let tones = "tones", confidence = "confidence"
+        static let style = "hapticStyle", technique = "sweepTechnique"
+        static let caneLength = "caneLength", pointingAngle = "pointingAngle", matchTilt = "matchPhoneTilt"
+        static let sensitivity = "sensitivity", texture = "textureStrength"
     }
 
     init() {
         let defaults = UserDefaults.standard
         defaults.register(defaults: [
             Keys.mode: ScanMode.cane.rawValue, Keys.range: 2.5, Keys.cone: 8.0, Keys.strength: 1.0,
-            Keys.head: true, Keys.speech: false, Keys.speechInterval: 3.0, Keys.tones: false, Keys.confidence: 1
+            Keys.head: true, Keys.speech: false, Keys.speechInterval: 3.0, Keys.tones: false, Keys.confidence: 1,
+            Keys.style: HapticStyle.cane.rawValue, Keys.technique: SweepTechnique.constantContact.rawValue,
+            Keys.caneLength: Double(CaneCalibration.defaultLength),
+            Keys.pointingAngle: CaneCalibration.defaultAngle,
+            Keys.matchTilt: true, Keys.sensitivity: 0.6, Keys.texture: 0.8
         ])
         mode = ScanMode(rawValue: defaults.string(forKey: Keys.mode) ?? "") ?? .cane
         range = min(5, max(0.5, defaults.double(forKey: Keys.range)))
@@ -42,6 +61,21 @@ final class SettingsStore: ObservableObject {
         speechInterval = min(10, max(1, defaults.double(forKey: Keys.speechInterval)))
         tonesEnabled = defaults.bool(forKey: Keys.tones)
         confidence = min(2, max(0, defaults.integer(forKey: Keys.confidence)))
+        hapticStyle = HapticStyle(rawValue: defaults.string(forKey: Keys.style) ?? "") ?? .cane
+        sweepTechnique = SweepTechnique(rawValue: defaults.string(forKey: Keys.technique) ?? "") ?? .constantContact
+        caneLength = min(Double(CaneCalibration.lengthRange.upperBound),
+                         max(Double(CaneCalibration.lengthRange.lowerBound), defaults.double(forKey: Keys.caneLength)))
+        pointingAngle = min(CaneCalibration.angleRange.upperBound,
+                            max(CaneCalibration.angleRange.lowerBound, defaults.double(forKey: Keys.pointingAngle)))
+        matchPhoneTilt = defaults.bool(forKey: Keys.matchTilt)
+        sensitivity = min(1, max(0.2, defaults.double(forKey: Keys.sensitivity)))
+        textureStrength = min(1, max(0, defaults.double(forKey: Keys.texture)))
+    }
+
+    var caneCalibration: CaneCalibration {
+        CaneCalibration(length: Float(caneLength), pointingAngleDegrees: pointingAngle,
+                        matchPhoneTilt: matchPhoneTilt, sensitivity: Float(sensitivity),
+                        textureStrength: Float(textureStrength))
     }
 
     var scanSettings: ScanSettings {
@@ -51,6 +85,7 @@ final class SettingsStore: ObservableObject {
         s.coneDegrees = coneDegrees
         s.headHeightEnabled = headHeightEnabled
         s.minimumConfidence = DepthConfidence(rawValue: UInt8(confidence)) ?? .medium
+        s.cane = caneCalibration
         return s
     }
 
@@ -58,5 +93,15 @@ final class SettingsStore: ObservableObject {
     static func metres(_ value: Double) -> String {
         let text = String(format: "%g", (value * 100).rounded() / 100)
         return value == 1 ? "1 metre" : "\(text) metres"
+    }
+
+    /// "40 degrees"
+    static func degrees(_ value: Double) -> String {
+        let rounded = Int(value.rounded())
+        return rounded == 1 ? "1 degree" : "\(rounded) degrees"
+    }
+
+    static func percent(_ value: Double) -> String {
+        "\(Int((value * 100).rounded())) percent"
     }
 }

@@ -5,10 +5,72 @@ struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsStore
     @Environment(\.dismiss) private var dismiss
     @State private var showingSafety = false
+    @State private var showingHapticTest = false
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("Haptic style", selection: $settings.hapticStyle) {
+                        ForEach(HapticStyle.allCases) { style in
+                            Text(style.spokenName).tag(style)
+                        }
+                    }
+                    .accessibilityHint("Cane is the new long-cane feel. Classic is the original Lidanav 1.0 tap rhythm.")
+                    if settings.hapticStyle == .cane {
+                        Picker("Sweep technique", selection: $settings.sweepTechnique) {
+                            ForEach(SweepTechnique.allCases) { technique in
+                                Text(technique.spokenName).tag(technique)
+                            }
+                        }
+                        .accessibilityHint(settings.sweepTechnique.hint)
+                        VStack(alignment: .leading) {
+                            Text("Cane length: \(SettingsStore.metres(settings.caneLength))")
+                            Slider(value: $settings.caneLength,
+                                   in: Double(CaneCalibration.lengthRange.lowerBound)...Double(CaneCalibration.lengthRange.upperBound),
+                                   step: 0.05)
+                                .accessibilityLabel("Cane length")
+                                .accessibilityValue(SettingsStore.metres(settings.caneLength))
+                                .accessibilityHint("Set this to the length of your own long cane. The default is 1.2 metres.")
+                        }
+                        Toggle("Match the phone's tilt", isOn: $settings.matchPhoneTilt)
+                            .accessibilityHint("When on, the virtual cane points the same way you point the phone. Turn this off to set a fixed pointing angle.")
+                        if !settings.matchPhoneTilt {
+                            VStack(alignment: .leading) {
+                                Text("Pointing angle: \(SettingsStore.degrees(settings.pointingAngle)) below the horizon")
+                                Slider(value: $settings.pointingAngle,
+                                       in: CaneCalibration.angleRange.lowerBound...CaneCalibration.angleRange.upperBound,
+                                       step: 1)
+                                    .accessibilityLabel("Pointing angle")
+                                    .accessibilityValue("\(SettingsStore.degrees(settings.pointingAngle)) below the horizon")
+                                    .accessibilityHint("How steeply the virtual cane points down, like the angle of your own cane.")
+                            }
+                        }
+                        VStack(alignment: .leading) {
+                            Text("Sensitivity: \(SettingsStore.percent(settings.sensitivity))")
+                            Slider(value: $settings.sensitivity, in: 0.2...1, step: 0.05)
+                                .accessibilityLabel("Sensitivity")
+                                .accessibilityValue(SettingsStore.percent(settings.sensitivity))
+                                .accessibilityHint("Higher sensitivity notices smaller kerbs, bumps and lighter sweep reversals.")
+                        }
+                        VStack(alignment: .leading) {
+                            Text("Texture strength: \(SettingsStore.percent(settings.textureStrength))")
+                            Slider(value: $settings.textureStrength, in: 0...1, step: 0.05)
+                                .accessibilityLabel("Texture strength")
+                                .accessibilityValue(SettingsStore.percent(settings.textureStrength))
+                                .accessibilityHint("How strong the sliding rumble and roughness ticks feel. Contacts and warnings are not affected.")
+                        }
+                    }
+                    Button("Test haptic sensations") { showingHapticTest = true }
+                        .accessibilityHint("Opens a list of every vibration. Double tap one to feel it and hear its name.")
+                } header: {
+                    Text("Cane feel")
+                } footer: {
+                    Text(settings.hapticStyle == .cane
+                         ? "Hold the phone like a cane handle and sweep it left and right. The tip is about \(SettingsStore.metres(settings.caneLength)) ahead, along the cane."
+                         : HapticStyle.classic.hint)
+                }
+
                 Section("Scanning") {
                     Picker("Mode", selection: $settings.mode) {
                         ForEach(ScanMode.allCases) { mode in
@@ -26,10 +88,12 @@ struct SettingsView: View {
                         Slider(value: $settings.coneDegrees, in: 2...30, step: 1)
                             .accessibilityLabel("Cane beam width")
                             .accessibilityValue("\(Int(settings.coneDegrees)) degrees")
-                            .accessibilityHint("Narrow is precise, like a cane tip. Wide catches more but is less precise.")
+                            .accessibilityHint("Narrow is precise, like a cane tip. Wide catches more but is less precise. Used most in Classic style.")
                     }
                     Toggle("Head-height alerts", isOn: $settings.headHeightEnabled)
-                        .accessibilityHint("A quick triple tap when something is at head height and the phone is upright.")
+                        .accessibilityHint(settings.hapticStyle == .cane
+                                           ? "A distinct double pulse when something is at head height, because a cane cannot feel overhangs."
+                                           : "A quick triple tap when something is at head height and the phone is upright.")
                     Picker("Depth confidence", selection: $settings.confidence) {
                         Text("Sensitive, all depth").tag(0)
                         Text("Normal").tag(1)
@@ -51,7 +115,7 @@ struct SettingsView: View {
                         }
                     }
                     Toggle("Audio tones", isOn: $settings.tonesEnabled)
-                        .accessibilityHint("Plays a tone with each tap. Higher pitch means closer.")
+                        .accessibilityHint("Plays a tone with each Classic tap. Higher pitch means closer. Cane style uses vibration on its own.")
                 }
 
                 Section("About") {
@@ -67,6 +131,9 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showingSafety) {
                 SafetyNoticeView(isFirstLaunch: false) {}
+            }
+            .sheet(isPresented: $showingHapticTest) {
+                HapticTestView()
             }
         }
     }

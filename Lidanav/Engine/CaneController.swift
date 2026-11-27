@@ -18,6 +18,7 @@ final class CaneController: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
 
     private var smoother = DistanceSmoother()
+    private var caneMapper = CaneFeelMapper()
     private var spoken = SpokenDistance()
     private var dropDebounce = DropOffDebouncer(window: 4, required: 2)
     private var headDebounce = DropOffDebouncer(window: 3, required: 2)
@@ -79,6 +80,7 @@ final class CaneController: ObservableObject {
         }
 
         resetFilters()
+        power.hapticStyle = settings.hapticStyle
         scanner.settings = settings.scanSettings
         do {
             if HapticController.isSupported {
@@ -128,6 +130,7 @@ final class CaneController: ObservableObject {
             guard let self else { return }
             let newSettings = self.settings.scanSettings
             if newSettings.mode != self.scanner.settings.mode { self.resetFilters() }
+            self.power.hapticStyle = self.settings.hapticStyle
             self.scanner.settings = newSettings
             self.spoken.minimumInterval = self.settings.speechInterval
             self.spoken.repeatInterval = max(self.settings.speechInterval * 3, 6)
@@ -168,6 +171,10 @@ final class CaneController: ObservableObject {
         dropDebounce.reset()
         headDebounce.reset()
         noDepth.reset()
+        caneMapper.reset()
+        caneMapper.calibration = settings.caneCalibration
+        caneMapper.technique = settings.sweepTechnique
+        caneMapper.strength = Float(settings.hapticStrength)
         wasDropOff = false
         wasHead = false
         wasWarning = false
@@ -183,6 +190,9 @@ final class CaneController: ObservableObject {
     private func handle(_ result: ScanResult, _ frame: FrameStatus) {
         guard isRunning, !pausedForHeat else { return }
         let now = frame.timestamp
+        caneMapper.calibration = settings.caneCalibration
+        caneMapper.technique = settings.sweepTechnique
+        caneMapper.strength = Float(settings.hapticStrength)
         let mapper = HapticMapper(range: Float(settings.range), strength: Float(settings.hapticStrength))
 
         let warning = noDepth.update(noDepth: result.noDepth, now: now)
@@ -190,14 +200,28 @@ final class CaneController: ObservableObject {
         let dropOff = settings.mode == .dropOff && dropDebounce.update(result.dropOff?.isDropOff ?? false)
         let head = settings.headHeightEnabled && headDebounce.update(result.headAlert)
 
+        if settings.hapticStyle == .cane {
+            handleCane(result: result, frame: frame, now: now, warning: warning, distance: distance,
+                       dropOff: dropOff, head: head, mapper: mapper)
+        } else {
+            handleClassic(result: result, now: now, warning: warning, distance: distance,
+                          dropOff: dropOff, head: head, mapper: mapper)
+        }
+
+        checkLowLight(frame, now: now)
+        checkPointDown(result, now: now)
+    }
+
+    private func handleClassic(result: ScanResult, now: TimeInterval, warning: Bool, distance: Float?,
+                               dropOff: Bool, head: Bool, mapper: HapticMapper) {
         var state = HapticController.State()
+        state.style = .classic
         state.warning = warning
         state.dropOff = dropOff
         state.headAlert = head
         state.cue = mapper.cue(for: distance)
         haptics.update(state)
 
-        // Speech: urgent things first, then distances if switched on.
         if dropOff && !wasDropOff {
             if case let .dropOff(d, _) = result.dropOff {
                 speech.notice("Drop-off, \(SpokenDistance.phrase(for: Float(d)))")
@@ -217,10 +241,6 @@ final class CaneController: ObservableObject {
         wasHead = head
         wasWarning = warning
 
-        checkLowLight(frame, now: now)
-        checkPointDown(result, now: now)
-
-        // Update the on-screen status about 4 times a second.
         if now - lastStatusUpdate >= 0.25 {
             lastStatusUpdate = now
             if warning {
@@ -235,6 +255,72 @@ final class CaneController: ObservableObject {
                 status = SpokenDistance.phrase(for: d)
             } else {
                 status = "Clear"
+            }
+        }
+    }
+
+    private func handleCane(result: ScanResult, frame: FrameStatus, now: TimeInterval, warning: Bool,
+                            distance: Float?, dropOff: Bool, head: Bool, mapper: HapticMapper) {
+        let sample = result.tip ?? CaneTipSample.empty(
+            length: settings.caneCalibration.length,
+            expected: settings.caneCalibration.length,
+            projection: TipProjection(viewX: 0.5, viewY: 0.5, inFieldOfView: false,
+                                      rayDegreesBelowHorizon: frame.tiltDegrees, extraPitchDegrees: 0))
+        let feel = caneMapper.update(sample: sample, yawRateDegreesPerSecond: frame.yawRateDegreesPerSecond, now: now)
+
+        var state = HapticController.State()
+        state.style = .cane
+        state.warning = warning && feel.contact == .none
+        state.headAlert = head
+        state.cane = feel
+        // In drop-off scan mode, a confirmed kerb still uses the cane fall-and-thud language,
+        // which the mapper already produces from the tip sample. The classic double buzz is not used.
+        haptics.update(state)
+
+        if feel.event == .clack {
+            speech.notice("Obstacle")
+        } else if feel.event == .thud {
+            speech.notice("Drop-off")
+        } else if feel.event == .bump {
+            speech.notice("Step up")
+        } else if head && !wasHead {
+            speech.notice("Head height")
+        } else if warning && feel.contact == .none && !wasWarning {
+            speech.notice("No depth")
+        } else if settings.speechEnabled, feel.event == .none, !head, feel.contact == .sliding || feel.contact == .none {
+            if let phrase = spoken.phraseIfDue(distance: sample.hitDistance.flatMap { $0 < mapper.range ? $0 : nil }, now: now) {
+                speech.sayDistance(phrase)
+            }
+        }
+        wasDropOff = feel.contact == .falling
+        wasHead = head
+        wasWarning = warning && feel.contact == .none
+
+        if now - lastStatusUpdate >= 0.25 {
+            lastStatusUpdate = now
+            if head {
+                status = "Head-height obstacle"
+            } else if warning, feel.contact == .none {
+                status = "No depth. Point at nearby surfaces, or move out of bright sun."
+            } else if settings.mode == .dropOff, result.dropOff == .notPointedDown, feel.contact == .none {
+                status = "Tilt the phone down towards the ground"
+            } else if !sample.projection.inFieldOfView, feel.contact == .none, frame.tiltDegrees < 15 {
+                status = "Tilt the phone down so the cane tip is in view"
+            } else {
+                switch feel.contact {
+                case .falling:
+                    status = "Drop-off"
+                case .obstacle:
+                    status = "Against an obstacle"
+                case .sliding:
+                    status = feel.roughness >= 0.4 ? "Sliding on a rough surface" : "Sliding on a smooth surface"
+                case .none:
+                    if let d = sample.hitDistance, d < mapper.range {
+                        status = SpokenDistance.phrase(for: d)
+                    } else {
+                        status = "Clear"
+                    }
+                }
             }
         }
     }
