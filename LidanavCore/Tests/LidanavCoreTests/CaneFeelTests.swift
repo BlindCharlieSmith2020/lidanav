@@ -332,7 +332,8 @@ final class SweepReversalTests: XCTestCase {
         _ = d.update(rate: 40, now: 0, sensitivity: 0.6)
         XCTAssertTrue(d.update(rate: -40, now: 0.2, sensitivity: 0.6))
         XCTAssertFalse(d.update(rate: 40, now: 0.25, sensitivity: 0.6), "too soon")
-        XCTAssertTrue(d.update(rate: 40, now: 0.5, sensitivity: 0.6))
+        // The 0.25 sample already turned right, so the next counted tap is the following left reversal.
+        XCTAssertTrue(d.update(rate: -40, now: 0.5, sensitivity: 0.6))
     }
 
     func testALongStillPeriodForgetsTheOldSweep() {

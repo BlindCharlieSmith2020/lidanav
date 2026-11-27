@@ -167,13 +167,11 @@ public struct CaneFeelMapper: Sendable {
             return Classified(surface: pressing(hardness: sample.hardness), event: event, contact: .obstacle)
         }
 
-        let dropped: Bool
-        if let height, let base = baselineHeight, contact == .sliding || contact == .falling {
-            dropped = (base - height) >= dropM
-        } else {
-            dropped = hit > expected + dropM && hadSurface
-        }
-        if dropped {
+        let droppedByHeight = height != nil && baselineHeight != nil
+            && (contact == .sliding || contact == .falling)
+            && (baselineHeight! - height!) >= dropM
+        let farFromTip = hit > expected + dropM
+        if droppedByHeight || farFromTip {
             return beginOrContinueFall(now: now, heightDelta: height ?? (expected - hit), hadSurface: hadSurface)
         }
 
