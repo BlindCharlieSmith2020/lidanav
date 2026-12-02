@@ -13,6 +13,7 @@ struct ContentView: View {
         NavigationStack {
             VStack(spacing: 16) {
                 startStopButton
+                recalibrateButton
                 modeButton
                 rangeControl
                 statusView
@@ -31,6 +32,8 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showingSettings) {
                 SettingsView()
+                    .environmentObject(settings)
+                    .environmentObject(controller)
             }
             .fullScreenCover(isPresented: Binding(get: { !acceptedSafetyNotice },
                                                   set: { acceptedSafetyNotice = !$0 })) {
@@ -39,6 +42,9 @@ struct ContentView: View {
         }
         .accessibilityAction(.magicTap) {
             controller.toggle()
+        }
+        .accessibilityAction(named: "Recalibrate") {
+            controller.recalibrate()
         }
     }
 
@@ -58,8 +64,27 @@ struct ContentView: View {
         .tint(controller.isRunning ? .red : .green)
         .frame(minHeight: 220)
         .accessibilityLabel(controller.isRunning ? "Stop scanning" : "Start scanning")
-        .accessibilityHint("You can also two-finger double-tap anywhere to start or stop.")
+        .accessibilityHint("You can also two-finger double-tap anywhere to start or stop. Swipe up or down for the Recalibrate action.")
+        .accessibilityAction(named: "Recalibrate") {
+            controller.recalibrate()
+        }
         .accessibilitySortPriority(4)
+    }
+
+    private var recalibrateButton: some View {
+        Button {
+            controller.recalibrate()
+        } label: {
+            Label(controller.phase == .calibrating ? "Calibrating" : "Recalibrate", systemImage: "ruler")
+                .font(.title2.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 64)
+        }
+        .buttonStyle(.bordered)
+        .disabled(controller.phase == .calibrating)
+        .accessibilityLabel(controller.phase == .calibrating ? "Calibrating" : "Recalibrate")
+        .accessibilityValue(settings.calibrationSummary)
+        .accessibilityHint("Measures how high and at what angle you hold the phone, so steps and drop-offs are judged against your floor. Takes a few seconds of standing still.")
+        .accessibilitySortPriority(3.5)
     }
 
     private var modeButton: some View {

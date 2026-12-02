@@ -10,6 +10,10 @@ final class CaneController: ObservableObject {
     /// Short status for the screen, e.g. "1.5 metres", "Clear", "Drop-off ahead".
     @Published private(set) var status = "Stopped"
 
+    enum Phase: Equatable { case idle, calibrating, scanning }
+    /// Calibrating runs before scanning: the scanner is on, but no cane vibrations play.
+    @Published private(set) var phase: Phase = .idle
+
     let settings: SettingsStore
     private let scanner = DepthScanner()
     private let haptics = HapticController()
@@ -24,6 +28,10 @@ final class CaneController: ObservableObject {
     private var headDebounce = DropOffDebouncer(window: 3, required: 2)
     private var noDepth = NoDepthMonitor(holdSeconds: 0.7)
     private var lastStatusUpdate: TimeInterval = 0
+    private var calibrator = CalibrationRecorder()
+    private var calibrationSpeech = CalibrationSpeechThrottle()
+    private var calibrationStarted: TimeInterval?
+    private let calibrationTimeout: TimeInterval = 40
     private var lastDropSpoken: TimeInterval = -100
     private var lastStepSpoken: TimeInterval = -100
     private var wasDropOff = false
@@ -60,6 +68,19 @@ final class CaneController: ObservableObject {
     }
 
     func start() {
+        start(forceCalibration: false)
+    }
+
+    /// Runs the calibration phase again. Starts scanning first if needed.
+    func recalibrate() {
+        if isRunning {
+            beginCalibration()
+        } else {
+            start(forceCalibration: true)
+        }
+    }
+
+    func start(forceCalibration: Bool) {
         guard !isRunning else { return }
         guard DepthScanner.isSupported else {
             status = "This device has no LiDAR Scanner, so Lidanav cannot measure depth."
@@ -72,7 +93,7 @@ final class CaneController: ObservableObject {
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { granted in
                 Task { @MainActor [weak self] in
-                    if granted { self?.start() } else { self?.cameraDenied() }
+                    if granted { self?.start(forceCalibration: forceCalibration) } else { self?.cameraDenied() }
                 }
             }
             return
@@ -97,7 +118,74 @@ final class CaneController: ObservableObject {
         isRunning = true
         status = "Starting"
         haptics.confirm()
-        speech.announce("Started. \(settings.mode.spokenName).")
+        if forceCalibration || settings.floorCalibration == nil || settings.calibrateEachStart {
+            beginCalibration()
+        } else {
+            phase = .scanning
+            speech.announce("Started. \(settings.mode.spokenName).")
+        }
+    }
+
+    // MARK: - Calibration
+
+    private func beginCalibration() {
+        phase = .calibrating
+        calibrator.reset()
+        calibrationSpeech.reset()
+        calibrationStarted = nil
+        haptics.update(HapticController.State())
+        var s = settings.scanSettings
+        s.cane.matchPhoneTilt = true   // sample the floor straight along the camera while calibrating
+        scanner.settings = s
+        status = "Calibrating"
+        speech.notice("Calibrating. Hold the phone the way you usually do when walking, at your usual height and tilt, pointing at the floor a metre or two ahead. Stand still.")
+    }
+
+    private func finishCalibration(_ result: FloorCalibration?) {
+        if let result {
+            settings.floorCalibration = result
+        }
+        scanner.settings = settings.scanSettings
+        resetFilters()
+        phase = .scanning
+        haptics.confirm()
+        if result == nil {
+            speech.notice("Calibration didn't finish, so Lidanav will find the floor by itself. You can recalibrate from Settings or the Recalibrate button.")
+        }
+    }
+
+    private func handleCalibration(_ result: ScanResult, _ frame: FrameStatus) {
+        let now = frame.timestamp
+        if calibrationStarted == nil { calibrationStarted = now }
+        let tip = result.tip
+        let feedback = calibrator.update(tiltDegrees: frame.tiltDegrees,
+                                         yawRateDegreesPerSecond: frame.yawRateDegreesPerSecond,
+                                         floorBelowPhone: tip?.floorBelowPhone,
+                                         floorConfidence: tip?.floorConfidence ?? 0,
+                                         now: now)
+        // Give the first instructions a moment before any correction is spoken.
+        if now - (calibrationStarted ?? now) >= 2.5 || feedback.kind >= 4,
+           let phrase = calibrationSpeech.phrase(for: feedback, now: now, requiredSeconds: calibrator.requiredSeconds) {
+            if case .done = feedback {
+                speech.notice(phrase + " Scanning.")
+            } else {
+                speech.notice(phrase)
+            }
+        }
+        if now - lastStatusUpdate >= 0.25 {
+            lastStatusUpdate = now
+            if case let .holdStill(progress) = feedback {
+                status = "Calibrating, \(Int((progress * 100).rounded())) percent. Hold still."
+            } else {
+                status = "Calibrating. " + feedback.prompt
+            }
+        }
+        if case let .done(cal) = feedback {
+            finishCalibration(cal)
+            status = "Calibrated, phone height \(cal.spokenHeight)"
+        } else if now - (calibrationStarted ?? now) >= calibrationTimeout {
+            finishCalibration(nil)
+        }
     }
 
     func stop(announce: Bool = true) {
@@ -108,6 +196,7 @@ final class CaneController: ObservableObject {
         speech.stop()
         UIApplication.shared.isIdleTimerDisabled = false
         isRunning = false
+        phase = .idle
         pausedForHeat = false
         status = "Stopped"
         if announce { speech.announce("Stopped.") }
@@ -133,7 +222,7 @@ final class CaneController: ObservableObject {
             let newSettings = self.settings.scanSettings
             if newSettings.mode != self.scanner.settings.mode { self.resetFilters() }
             self.power.hapticStyle = self.settings.hapticStyle
-            self.scanner.settings = newSettings
+            if self.phase != .calibrating { self.scanner.settings = newSettings }
             self.spoken.minimumInterval = self.settings.speechInterval
             self.spoken.repeatInterval = max(self.settings.speechInterval * 3, 6)
             if self.isRunning, self.hapticsTonesMismatch() {
@@ -174,6 +263,7 @@ final class CaneController: ObservableObject {
         headDebounce.reset()
         noDepth.reset()
         caneMapper.reset()
+        caneMapper.floorCalibration = settings.floorCalibration
         caneMapper.calibration = settings.caneCalibration
         caneMapper.technique = settings.sweepTechnique
         caneMapper.strength = Float(settings.hapticStrength)
@@ -191,7 +281,12 @@ final class CaneController: ObservableObject {
 
     private func handle(_ result: ScanResult, _ frame: FrameStatus) {
         guard isRunning, !pausedForHeat else { return }
+        if phase == .calibrating {
+            handleCalibration(result, frame)
+            return
+        }
         let now = frame.timestamp
+        caneMapper.floorCalibration = settings.floorCalibration
         caneMapper.calibration = settings.caneCalibration
         caneMapper.technique = settings.sweepTechnique
         caneMapper.strength = Float(settings.hapticStrength)

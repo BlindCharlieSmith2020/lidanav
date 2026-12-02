@@ -79,6 +79,17 @@ public struct CaneFeelMapper: Sendable {
     public var rebaseSeconds: Double = 1.5
     /// Minimum seconds between two step or drop-off events.
     public var eventCooldown: Double = 0.6
+    /// The calibrated floor (how far below the phone the floor you stand on is). When set, the
+    /// learned floor is anchored to it and can never drift more than `anchorTolerance` away.
+    public var floorCalibration: FloorCalibration?
+    public var anchorTolerance: Float = 0.12
+    /// When calibrated, a level outside the anchor is only accepted as the new floor after this long.
+    public var anchoredRebaseSeconds: Double = 4
+    /// Above these turning speeds, depth lags the motion, so steps and drops are not judged.
+    public var maximumYawRateForLevels: Double = 120
+    public var maximumPitchRateForLevels: Double = 60
+    /// Readings of a step or drop must agree with each other within this, metres.
+    public var candidateConsistency: Float = 0.08
 
     private var contact: CaneContact = .none
     private var eventSequence: UInt64 = 0
@@ -95,6 +106,10 @@ public struct CaneFeelMapper: Sendable {
     private var fallingSince: Double?
     private var thudPlayed = false
     private var lastLevelEvent: Double = -1_000
+    private var candidateMin: Float = 0
+    private var candidateMax: Float = 0
+    private var lastTilt: Double?
+    private var lastTiltTime: Double?
 
     public init(calibration: CaneCalibration = CaneCalibration(),
                 technique: SweepTechnique = .constantContact,
@@ -116,6 +131,8 @@ public struct CaneFeelMapper: Sendable {
         fallingSince = nil
         thudPlayed = false
         lastLevelEvent = -1_000
+        lastTilt = nil
+        lastTiltTime = nil
         reversal.reset()
     }
 
@@ -127,6 +144,12 @@ public struct CaneFeelMapper: Sendable {
 
     /// A drop-off must be at least this far below the learned floor, metres.
     public func dropMargin() -> Float { mix(0.16, 0.08, calibration.sensitivity) }
+
+    /// LiDAR error grows with distance, so far tips need a bigger change.
+    public func distanceAllowance(floorHit: Float?) -> Float {
+        guard let d = floorHit, d.isFinite else { return 0 }
+        return 0.03 * max(0, d - 1.5)
+    }
 
     /// A step up must be at least this far above the learned floor, metres.
     public func stepMargin() -> Float { mix(0.14, 0.07, calibration.sensitivity) }
@@ -149,7 +172,17 @@ public struct CaneFeelMapper: Sendable {
                                 now: Double) -> CaneHapticState {
         let eventFromSweep = reversal.update(rate: yawRateDegreesPerSecond, now: now,
                                              sensitivity: calibration.sensitivity)
-        let classified = classify(sample: sample, now: now)
+        // Pitch rate from the ray angle, which follows the phone's tilt.
+        var pitchRate = 0.0
+        let tilt = sample.projection.rayDegreesBelowHorizon
+        if let lt = lastTilt, let lt0 = lastTiltTime, now > lt0, now - lt0 < 0.5 {
+            pitchRate = (tilt - lt) / (now - lt0)
+        }
+        lastTilt = tilt
+        lastTiltTime = now
+        let fastMotion = abs(yawRateDegreesPerSecond) > maximumYawRateForLevels
+            || abs(pitchRate) > maximumPitchRateForLevels
+        let classified = classify(sample: sample, now: now, fastMotion: fastMotion)
         var event = classified.event
         var surface = classified.surface
         let contact = classified.contact
@@ -177,7 +210,7 @@ public struct CaneFeelMapper: Sendable {
         var contact: CaneContact
     }
 
-    private mutating func classify(sample: CaneTipSample, now: Double) -> Classified {
+    private mutating func classify(sample: CaneTipSample, now: Double, fastMotion: Bool = false) -> Classified {
         // Obstacles: exactly as in build 2, which worked well.
         if let hit = sample.hitDistance, hit.isFinite {
             let expected = sample.expectedDistance
@@ -207,8 +240,9 @@ public struct CaneFeelMapper: Sendable {
         // Learn the floor first. The calibration (cane length and angle) gives the prior.
         guard let base = baseline else {
             let s = Float(sin(sample.projection.rayDegreesBelowHorizon * .pi / 180))
-            let prior = sample.expectedDistance * max(0.09, s)
-            guard abs(below - prior) <= 0.45 else {
+            let prior = floorCalibration?.phoneHeight ?? sample.expectedDistance * max(0.09, s)
+            let tolerance: Float = floorCalibration == nil ? 0.45 : 0.25
+            guard abs(below - prior) <= tolerance else {
                 seed.removeAll()
                 return Classified(surface: .silence, event: .none, contact: .none)
             }
@@ -217,7 +251,7 @@ public struct CaneFeelMapper: Sendable {
             guard seed.count >= seedFrames, (seed.max()! - seed.min()!) <= 0.06 else {
                 return Classified(surface: .silence, event: .none, contact: .none)
             }
-            baseline = median(seed)
+            baseline = anchored(median(seed))
             seed.removeAll()
             level = .floor
             levelSince = now
@@ -226,29 +260,47 @@ public struct CaneFeelMapper: Sendable {
 
         // Positive delta means the surface is lower than the floor (a drop), negative is higher (a step).
         let delta = below - base
+        let extra = distanceAllowance(floorHit: sample.floorHit)
+        let dropM = dropMargin() + extra
+        let stepM = stepMargin() + extra
         let observed: Level?
         switch level {
         case .floor:
-            if delta >= dropMargin() { observed = .below }
-            else if delta <= -stepMargin() { observed = .above }
+            if delta >= dropM { observed = .below }
+            else if delta <= -stepM { observed = .above }
             else { observed = .floor }
         case .below:
             // Hysteresis: come back to the floor only when clearly back near it.
-            if delta <= dropMargin() * 0.5 { observed = delta <= -stepMargin() ? .above : .floor }
+            if delta <= dropM * 0.5 { observed = delta <= -stepM ? .above : .floor }
             else { observed = .below }
         case .above:
-            if delta >= -stepMargin() * 0.5 { observed = delta >= dropMargin() ? .below : .floor }
+            if delta >= -stepM * 0.5 { observed = delta >= dropM ? .below : .floor }
             else { observed = .above }
         }
 
         var event: CaneEvent = .none
-        if let observed, observed != level {
+        if fastMotion, observed != level {
+            // Turning fast: depth lags the motion. Don't start or advance a step or drop.
+            candidate = nil
+            candidateCount = 0
+        } else if let observed, observed != level {
             if candidate == observed {
                 candidateCount += 1
+                candidateMin = min(candidateMin, delta)
+                candidateMax = max(candidateMax, delta)
+                if candidateMax - candidateMin > candidateConsistency {
+                    // The readings disagree with each other: start counting again from this one.
+                    candidateCount = 1
+                    candidateSince = now
+                    candidateMin = delta
+                    candidateMax = delta
+                }
             } else {
                 candidate = observed
                 candidateCount = 1
                 candidateSince = now
+                candidateMin = delta
+                candidateMax = delta
             }
             if candidateCount >= persistFrames(), now - candidateSince >= persistSeconds() {
                 let from = level
@@ -275,11 +327,11 @@ public struct CaneFeelMapper: Sendable {
         if level == .floor {
             // Track slow changes (walking, holding the phone a little higher) only while on the floor.
             if abs(delta) < stepMargin() * 0.5 {
-                baseline = base + (below - base) * 0.05
+                baseline = anchored(base + (below - base) * 0.05)
             }
-        } else if now - levelSince >= rebaseSeconds {
-            // You have walked onto the new level: it becomes the floor, silently.
-            baseline = below
+        } else if now - levelSince >= (isWithinAnchor(below) ? rebaseSeconds : anchoredRebaseSeconds) {
+            // You have walked onto the new level, or are standing at it: it becomes the floor, silently.
+            baseline = isWithinAnchor(below) ? anchored(below) : below
             level = .floor
             levelSince = now
             fallingSince = nil
@@ -317,6 +369,17 @@ public struct CaneFeelMapper: Sendable {
         }
         contact = .none
         return Classified(surface: .silence, event: .none, contact: .none)
+    }
+
+    /// Keeps a floor estimate within the anchor tolerance of the calibrated phone height.
+    private func anchored(_ value: Float) -> Float {
+        guard let cal = floorCalibration else { return value }
+        return min(cal.phoneHeight + anchorTolerance, max(cal.phoneHeight - anchorTolerance, value))
+    }
+
+    private func isWithinAnchor(_ value: Float) -> Bool {
+        guard let cal = floorCalibration else { return true }
+        return abs(value - cal.phoneHeight) <= anchorTolerance
     }
 
     private func median(_ values: [Float]) -> Float {

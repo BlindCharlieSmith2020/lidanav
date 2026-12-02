@@ -60,7 +60,7 @@ public struct CaneTipSample: Equatable, Sendable {
     public var floorBelowPhone: Float? {
         guard let floorHit, floorHit.isFinite, floorHit > 0.15 else { return nil }
         let s = Float(sin(projection.rayDegreesBelowHorizon * .pi / 180))
-        guard s > 0.09 else { return nil }   // rays within ~5 degrees of the horizon can't judge the floor
+        guard s > 0.2 else { return nil }   // rays within ~12 degrees of the horizon can't judge the floor well
         return floorHit * s
     }
 

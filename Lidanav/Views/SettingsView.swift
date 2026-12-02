@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var controller: CaneController
     @Environment(\.dismiss) private var dismiss
     @State private var showingSafety = false
     @State private var showingHapticTest = false
@@ -69,6 +70,29 @@ struct SettingsView: View {
                     Text(settings.hapticStyle == .cane
                          ? "Hold the phone like a cane handle and sweep it left and right. The tip is about \(SettingsStore.metres(settings.caneLength)) ahead, along the cane."
                          : HapticStyle.classic.hint)
+                }
+
+                Section {
+                    Text(settings.calibrationSummary)
+                        .accessibilityLabel("Calibration")
+                        .accessibilityValue(settings.calibrationSummary)
+                    Button("Recalibrate") {
+                        dismiss()
+                        controller.recalibrate()
+                    }
+                    .accessibilityHint("Closes Settings and starts calibration. Hold the phone the way you usually do, pointing at the floor ahead, and stand still for a few seconds.")
+                    Toggle("Calibrate every time I start", isOn: $settings.calibrateEachStart)
+                        .accessibilityHint("When off, Lidanav calibrates the first time and then reuses it.")
+                    if settings.floorCalibration != nil {
+                        Button("Forget calibration", role: .destructive) {
+                            settings.floorCalibration = nil
+                        }
+                        .accessibilityHint("Lidanav will calibrate again next time you start.")
+                    }
+                } header: {
+                    Text("Calibration")
+                } footer: {
+                    Text("Calibration measures your usual phone height and tilt, so steps and drop-offs are judged against your own floor. You can also recalibrate from the main screen, or with the VoiceOver Recalibrate action on the Start button.")
                 }
 
                 Section("Scanning") {

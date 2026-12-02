@@ -33,6 +33,19 @@ final class SettingsStore: ObservableObject {
     /// 0...1.
     @Published var textureStrength: Double { didSet { defaults.set(textureStrength, forKey: Keys.texture) } }
 
+    /// The stored floor calibration, or nil if Lidanav hasn't been calibrated yet.
+    @Published var floorCalibration: FloorCalibration? {
+        didSet {
+            if let floorCalibration, let data = try? JSONEncoder().encode(floorCalibration) {
+                defaults.set(data, forKey: Keys.calibration)
+            } else {
+                defaults.removeObject(forKey: Keys.calibration)
+            }
+        }
+    }
+    /// Run the calibration phase every time scanning starts, not just the first time.
+    @Published var calibrateEachStart: Bool { didSet { defaults.set(calibrateEachStart, forKey: Keys.calibrateEachStart) } }
+
     enum Keys {
         static let mode = "mode", range = "range", cone = "coneDegrees", strength = "hapticStrength"
         static let head = "headHeight", speech = "speech", speechInterval = "speechInterval"
@@ -40,6 +53,7 @@ final class SettingsStore: ObservableObject {
         static let style = "hapticStyle", technique = "sweepTechnique"
         static let caneLength = "caneLength", pointingAngle = "pointingAngle", matchTilt = "matchPhoneTilt"
         static let sensitivity = "sensitivity", texture = "textureStrength"
+        static let calibration = "floorCalibration", calibrateEachStart = "calibrateEachStart"
     }
 
     init() {
@@ -50,7 +64,8 @@ final class SettingsStore: ObservableObject {
             Keys.style: HapticStyle.cane.rawValue, Keys.technique: SweepTechnique.constantContact.rawValue,
             Keys.caneLength: Double(CaneCalibration.defaultLength),
             Keys.pointingAngle: CaneCalibration.defaultAngle,
-            Keys.matchTilt: true, Keys.sensitivity: 0.6, Keys.texture: 0.8
+            Keys.matchTilt: true, Keys.sensitivity: 0.6, Keys.texture: 0.8,
+            Keys.calibrateEachStart: false
         ])
         mode = ScanMode(rawValue: defaults.string(forKey: Keys.mode) ?? "") ?? .cane
         range = min(5, max(0.5, defaults.double(forKey: Keys.range)))
@@ -70,6 +85,20 @@ final class SettingsStore: ObservableObject {
         matchPhoneTilt = defaults.bool(forKey: Keys.matchTilt)
         sensitivity = min(1, max(0.2, defaults.double(forKey: Keys.sensitivity)))
         textureStrength = min(1, max(0, defaults.double(forKey: Keys.texture)))
+        if let data = defaults.data(forKey: Keys.calibration),
+           let saved = try? JSONDecoder().decode(FloorCalibration.self, from: data),
+           FloorCalibration.plausibleHeight.contains(saved.phoneHeight) {
+            floorCalibration = saved
+        } else {
+            floorCalibration = nil
+        }
+        calibrateEachStart = defaults.bool(forKey: Keys.calibrateEachStart)
+    }
+
+    /// Spoken summary for Settings and VoiceOver.
+    var calibrationSummary: String {
+        guard let c = floorCalibration else { return "Not calibrated" }
+        return "Phone height \(c.spokenHeight), tilt \(c.spokenTilt)"
     }
 
     var caneCalibration: CaneCalibration {

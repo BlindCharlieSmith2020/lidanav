@@ -2,7 +2,7 @@
 
 Lidanav turns the LiDAR Scanner on an iPhone Pro into vibrations, like the tip of a mobility cane.
 
-Version 1.1 adds a full haptic cane. The virtual tip, about 1.2 metres ahead (you can set this to your own cane length), slides on the ground, clacks when it hits something, falls off a kerb with a thud, and bumps up a step. You can also switch back to Classic, which is the original 1.0 tap rhythm: the closer something is, the faster and stronger the taps.
+Version 1.2 adds a spoken calibration phase. Version 1.1 added a full haptic cane. The virtual tip, about 1.2 metres ahead (you can set this to your own cane length), slides on the ground, clacks when it hits something, falls off a kerb with a thud, and bumps up a step. You can also switch back to Classic, which is the original 1.0 tap rhythm: the closer something is, the faster and stronger the taps.
 
 Lidanav is an experimental aid. Use it alongside your cane or guide dog, never instead of them.
 
@@ -29,6 +29,27 @@ While scanning, the screen stays awake. Lidanav stops if you lock the phone or l
 Hold the phone like a cane handle, at about hip or waist height, with the back camera facing the same way the cane would point. Tilt it down and sweep it slowly left and right. The virtual tip is one cane-length along that line. If the tip is not in the camera's view, Lidanav will say "Tilt the phone down so the cane tip is in view."
 
 If you would rather hold the phone upright at chest height, turn off "Match the phone's tilt" in Settings and set a pointing angle close to your real cane, about 40 degrees down.
+
+## Calibration (new in 1.2)
+
+The first time you start scanning, Lidanav calibrates before any cane vibrations play. It speaks each step:
+
+1. "Calibrating. Hold the phone the way you usually do when walking, at your usual height and tilt, pointing at the floor a metre or two ahead. Stand still."
+2. While you hold steady it says "Good. Hold still.", then counts "2", "1".
+3. If something's wrong it tells you: "Too much movement. Hold the phone still.", "Tilt the phone down towards the floor ahead.", "Tilt the phone up a little, towards the floor ahead, not your feet." or "I can't see the floor. Point the phone at open floor a metre or two ahead."
+4. After about 3 steady seconds it says, for example, "Calibrated. Phone height 95 centimetres, tilt 40 degrees down. Scanning." Then you feel a confirmation tap, and the cane starts.
+
+If it can't finish within 40 seconds, Lidanav says so and scans anyway, finding the floor by itself as in 1.1.1.
+
+The calibration is saved, so next time scanning starts straight away. To calibrate again:
+
+- the Recalibrate button on the main screen, just below Start,
+- the VoiceOver "Recalibrate" action: on the Start button, or anywhere on the main screen, swipe up or down to Recalibrate, then double-tap,
+- Settings, then Calibration, then Recalibrate.
+
+Settings also has "Calibrate every time I start" (off by default) and "Forget calibration".
+
+Steps and drop-offs are judged against your calibrated floor. The floor Lidanav uses can't drift more than 12 centimetres from it, and a different surface at the start, such as a low platform, can't become "the floor". Fast sweeps or turns don't count, because depth lags behind fast motion. Readings that flicker and disagree with each other don't count either. Very shallow rays don't count, and far tips need a slightly bigger change. If you stand at a kerb edge for a while, it stays marked as a drop-off and isn't announced again. After about 4 seconds it's accepted as the new floor. Obstacles work exactly as before.
 
 ## Modes
 
@@ -135,4 +156,8 @@ LiDAR scanning uses a lot of power. Lidanav uses the lowest camera resolution. I
 - `project.yml` is the XcodeGen spec. Run `xcodegen generate` to make `Lidanav.xcodeproj`.
 - `.github/workflows/build-ipa.yml` and `codemagic.yaml` build an unsigned `Lidanav.ipa` in the cloud.
 
-Bundle ID: `nz.charlie.lidanav`. Version 1.1.1, build 3.
+Bundle ID: `nz.charlie.lidanav`. Version 1.2, build 4.
+
+## Licence
+
+Lidanav is free software, licensed under the GNU General Public License, version 2 or (at your option) any later version (GPL-2.0-or-later). See COPYING. It contains no third-party code.
