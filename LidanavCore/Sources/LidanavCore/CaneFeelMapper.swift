@@ -56,6 +56,10 @@ public struct CaneHapticState: Equatable, Sendable {
 }
 
 /// Maps tip samples and sweep motion into cane-like haptic state. Pure and clock-agnostic.
+///
+/// Obstacles (clack, then press) come from the tip hit compared with the cane geometry, as in 1.1 build 2.
+/// Steps up and drop-offs are judged against a learned floor level instead: how far the floor is below
+/// the phone, from high-confidence depth only, and only after the change has lasted several frames.
 public struct CaneFeelMapper: Sendable {
     public var calibration: CaneCalibration
     public var technique: SweepTechnique
@@ -64,14 +68,33 @@ public struct CaneFeelMapper: Sendable {
 
     public var reversal = SweepReversalDetector()
 
+    /// Where the tip is relative to the learned floor.
+    public enum Level: Equatable, Sendable { case floor, above, below }
+
+    /// Frames of agreement needed to learn the floor at the start.
+    public var seedFrames = 4
+    /// Seconds without a trustworthy floor reading before going quiet. Never a drop-off on its own.
+    public var holdSeconds: Double = 0.3
+    /// Seconds at a new level before it silently becomes the new floor (you walked up or down).
+    public var rebaseSeconds: Double = 1.5
+    /// Minimum seconds between two step or drop-off events.
+    public var eventCooldown: Double = 0.6
+
     private var contact: CaneContact = .none
+    private var eventSequence: UInt64 = 0
+    private var lastSurface: CaneHapticState.Surface = .silence
+
+    private var baseline: Float?
+    private var seed: [Float] = []
+    public private(set) var level: Level = .floor
+    private var candidate: Level?
+    private var candidateCount = 0
+    private var candidateSince: Double = 0
+    private var levelSince: Double = 0
+    private var lastGood: Double?
     private var fallingSince: Double?
     private var thudPlayed = false
-    /// True once the tip has been on the ground or an obstacle in this session.
-    private var hadSurface = false
-    /// Smoothed height of the ground relative to the geometric tip, metres.
-    private var baselineHeight: Float?
-    private var eventSequence: UInt64 = 0
+    private var lastLevelEvent: Double = -1_000
 
     public init(calibration: CaneCalibration = CaneCalibration(),
                 technique: SweepTechnique = .constantContact,
@@ -83,25 +106,38 @@ public struct CaneFeelMapper: Sendable {
 
     public mutating func reset() {
         contact = .none
+        lastSurface = .silence
+        baseline = nil
+        seed.removeAll()
+        level = .floor
+        candidate = nil
+        candidateCount = 0
+        lastGood = nil
         fallingSince = nil
         thudPlayed = false
-        hadSurface = false
-        baselineHeight = nil
+        lastLevelEvent = -1_000
         reversal.reset()
     }
 
-    /// Metres of slack around the expected ground distance. Tighter when sensitivity is high.
-    public func contactMargin() -> Float {
-        mix(0.20, 0.07, calibration.sensitivity)
-    }
+    /// The learned floor, metres below the phone, if known.
+    public var floorBaseline: Float? { baseline }
 
-    public func dropMargin() -> Float {
-        mix(0.16, 0.07, calibration.sensitivity)
-    }
+    /// Metres of slack around the expected ground distance for obstacles. Unchanged from build 2.
+    public func contactMargin() -> Float { mix(0.20, 0.07, calibration.sensitivity) }
 
-    public func stepMargin() -> Float {
-        mix(0.13, 0.06, calibration.sensitivity)
-    }
+    /// A drop-off must be at least this far below the learned floor, metres.
+    public func dropMargin() -> Float { mix(0.16, 0.08, calibration.sensitivity) }
+
+    /// A step up must be at least this far above the learned floor, metres.
+    public func stepMargin() -> Float { mix(0.14, 0.07, calibration.sensitivity) }
+
+    /// Frames a step or drop must persist before it counts (about 60 to 120 ms at 50 frames a second).
+    public func persistFrames() -> Int { Int(mix(6, 3, calibration.sensitivity).rounded()) }
+
+    public func persistSeconds() -> Double { Double(mix(0.12, 0.06, calibration.sensitivity)) }
+
+    /// Fraction of high-confidence depth pixels needed to trust the floor reading.
+    public func minimumFloorConfidence() -> Float { mix(0.55, 0.35, calibration.sensitivity) }
 
     /// Seconds before a fall becomes a thud. A little longer for a bigger drop.
     public func fallDuration(heightDelta: Float?) -> Double {
@@ -118,7 +154,8 @@ public struct CaneFeelMapper: Sendable {
         var surface = classified.surface
         let contact = classified.contact
 
-        if technique == .twoPointTouch, contact == .sliding {
+        if technique == .twoPointTouch, contact == .sliding || contact == .falling,
+           case .sliding = surface {
             surface = .silence
             if event == .none, eventFromSweep {
                 event = .sweepTap
@@ -129,6 +166,7 @@ public struct CaneFeelMapper: Sendable {
             eventSequence &+= 1
         }
         self.contact = contact
+        lastSurface = classified.surface
         return CaneHapticState(surface: surface, event: event, eventSequence: eventSequence,
                                contact: contact, roughness: sample.roughness, hardness: sample.hardness)
     }
@@ -140,84 +178,151 @@ public struct CaneFeelMapper: Sendable {
     }
 
     private mutating func classify(sample: CaneTipSample, now: Double) -> Classified {
-        let expected = sample.expectedDistance
-        let dropM = dropMargin()
-        let stepM = stepMargin()
-        let contactM = contactMargin()
-
-        guard let hit = sample.hitDistance, hit.isFinite else {
-            return beginOrContinueFall(now: now, heightDelta: sample.heightDelta, hadSurface: hadSurface)
-        }
-
-        let height = sample.heightDelta
-        // A kerb or step only rises a short way; a closer hit that is still low is a bump, not a clack.
-        let maxStepHeight: Float = 0.28
-        let obstacle: Bool
-        if let height {
-            obstacle = hit < expected - contactM && height > maxStepHeight
-        } else {
-            obstacle = hit < expected - contactM
-        }
-        if obstacle {
-            fallingSince = nil
-            thudPlayed = false
-            hadSurface = true
-            let event: CaneEvent = contact == .obstacle ? .none : .clack
-            contact = .obstacle
-            return Classified(surface: pressing(hardness: sample.hardness), event: event, contact: .obstacle)
-        }
-
-        let droppedByHeight = height != nil && baselineHeight != nil
-            && (contact == .sliding || contact == .falling)
-            && (baselineHeight! - height!) >= dropM
-        let farFromTip = hit > expected + dropM
-        if droppedByHeight || farFromTip {
-            return beginOrContinueFall(now: now, heightDelta: height ?? (expected - hit), hadSurface: hadSurface)
-        }
-
-        let wasFalling = contact == .falling || fallingSince != nil
-        let wasSliding = contact == .sliding
-        var event: CaneEvent = .none
-        if wasFalling {
-            event = .thud
-        } else if wasSliding, let height, let base = baselineHeight, height - base >= stepM {
-            event = .bump
-        }
-
-        fallingSince = nil
-        thudPlayed = false
-        hadSurface = true
-        contact = .sliding
-        if let height {
-            if event == .bump || baselineHeight == nil || wasFalling {
-                baselineHeight = height
-            } else if let base = baselineHeight {
-                baselineHeight = base + (height - base) * 0.35
+        // Obstacles: exactly as in build 2, which worked well.
+        if let hit = sample.hitDistance, hit.isFinite {
+            let expected = sample.expectedDistance
+            let contactM = contactMargin()
+            let maxStepHeight: Float = 0.28
+            let obstacle: Bool
+            if let height = sample.heightDelta {
+                obstacle = hit < expected - contactM && height > maxStepHeight
+            } else {
+                obstacle = hit < expected - contactM
+            }
+            if obstacle {
+                let event: CaneEvent = contact == .obstacle ? .none : .clack
+                contact = .obstacle
+                return Classified(surface: pressing(hardness: sample.hardness), event: event, contact: .obstacle)
             }
         }
-        return Classified(surface: sliding(roughness: sample.roughness), event: event, contact: .sliding)
-    }
 
-    private mutating func beginOrContinueFall(now: Double, heightDelta: Float?, hadSurface: Bool) -> Classified {
-        // A fall only starts if the tip was on a surface. Otherwise it is simply in the air.
-        guard hadSurface || contact == .falling || fallingSince != nil else {
+        // Floor: only trustworthy readings count.
+        guard let below = sample.floorBelowPhone,
+              sample.floorConfidence >= minimumFloorConfidence(),
+              sample.projection.inFieldOfView else {
+            return holdOrQuiet(now: now)
+        }
+        lastGood = now
+
+        // Learn the floor first. The calibration (cane length and angle) gives the prior.
+        guard let base = baseline else {
+            let s = Float(sin(sample.projection.rayDegreesBelowHorizon * .pi / 180))
+            let prior = sample.expectedDistance * max(0.09, s)
+            guard abs(below - prior) <= 0.45 else {
+                seed.removeAll()
+                return Classified(surface: .silence, event: .none, contact: .none)
+            }
+            seed.append(below)
+            if seed.count > seedFrames { seed.removeFirst(seed.count - seedFrames) }
+            guard seed.count >= seedFrames, (seed.max()! - seed.min()!) <= 0.06 else {
+                return Classified(surface: .silence, event: .none, contact: .none)
+            }
+            baseline = median(seed)
+            seed.removeAll()
+            level = .floor
+            levelSince = now
+            return Classified(surface: sliding(roughness: sample.roughness), event: .none, contact: .sliding)
+        }
+
+        // Positive delta means the surface is lower than the floor (a drop), negative is higher (a step).
+        let delta = below - base
+        let observed: Level?
+        switch level {
+        case .floor:
+            if delta >= dropMargin() { observed = .below }
+            else if delta <= -stepMargin() { observed = .above }
+            else { observed = .floor }
+        case .below:
+            // Hysteresis: come back to the floor only when clearly back near it.
+            if delta <= dropMargin() * 0.5 { observed = delta <= -stepMargin() ? .above : .floor }
+            else { observed = .below }
+        case .above:
+            if delta >= -stepMargin() * 0.5 { observed = delta >= dropMargin() ? .below : .floor }
+            else { observed = .above }
+        }
+
+        var event: CaneEvent = .none
+        if let observed, observed != level {
+            if candidate == observed {
+                candidateCount += 1
+            } else {
+                candidate = observed
+                candidateCount = 1
+                candidateSince = now
+            }
+            if candidateCount >= persistFrames(), now - candidateSince >= persistSeconds() {
+                let from = level
+                level = observed
+                levelSince = now
+                candidate = nil
+                candidateCount = 0
+                let cooled = now - lastLevelEvent >= eventCooldown
+                switch (from, observed) {
+                case (_, .below):
+                    fallingSince = now
+                    thudPlayed = !cooled   // still falls quietly, but no second thud inside the cooldown
+                case (.floor, .above), (.below, .above):
+                    if cooled { event = .bump; lastLevelEvent = now }
+                default:
+                    break
+                }
+            }
+        } else {
+            candidate = nil
+            candidateCount = 0
+        }
+
+        if level == .floor {
+            // Track slow changes (walking, holding the phone a little higher) only while on the floor.
+            if abs(delta) < stepMargin() * 0.5 {
+                baseline = base + (below - base) * 0.05
+            }
+        } else if now - levelSince >= rebaseSeconds {
+            // You have walked onto the new level: it becomes the floor, silently.
+            baseline = below
+            level = .floor
+            levelSince = now
             fallingSince = nil
             thudPlayed = false
-            contact = .none
-            return Classified(surface: .silence, event: .none, contact: .none)
         }
-        if fallingSince == nil {
-            fallingSince = now
-            thudPlayed = false
+
+        switch level {
+        case .below:
+            let fallStart = fallingSince ?? now
+            if !thudPlayed {
+                if now - fallStart >= fallDuration(heightDelta: delta) {
+                    thudPlayed = true
+                    lastLevelEvent = now
+                    event = .thud
+                    contact = .falling
+                    return Classified(surface: sliding(roughness: sample.roughness), event: event, contact: .falling)
+                }
+                contact = .falling
+                return Classified(surface: .falling, event: event, contact: .falling)
+            }
+            contact = .falling
+            return Classified(surface: sliding(roughness: sample.roughness), event: event, contact: .falling)
+        case .floor, .above:
+            contact = .sliding
+            return Classified(surface: sliding(roughness: sample.roughness), event: event, contact: .sliding)
         }
-        contact = .falling
-        let waited = now - (fallingSince ?? now)
-        var event: CaneEvent = .none
-        if !thudPlayed, waited >= fallDuration(heightDelta: heightDelta) {
-            event = .thud
-            thudPlayed = true
+    }
+
+    /// No trustworthy floor reading: keep the last feel briefly, then go quiet. Never a step or drop-off.
+    private mutating func holdOrQuiet(now: Double) -> Classified {
+        candidate = nil
+        candidateCount = 0
+        if let last = lastGood, now - last <= holdSeconds, contact != .obstacle {
+            return Classified(surface: lastSurface, event: .none, contact: contact)
         }
-        return Classified(surface: .falling, event: event, contact: .falling)
+        contact = .none
+        return Classified(surface: .silence, event: .none, contact: .none)
+    }
+
+    private func median(_ values: [Float]) -> Float {
+        let s = values.sorted()
+        if s.count % 2 == 1 { return s[s.count / 2] }
+        return (s[s.count / 2 - 1] + s[s.count / 2]) / 2
     }
 
     public func sliding(roughness: Float) -> CaneHapticState.Surface {

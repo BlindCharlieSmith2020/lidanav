@@ -30,9 +30,15 @@ public struct CaneTipSample: Equatable, Sendable {
     /// Hit height minus the expected tip height, metres. Positive is a step up, negative is a drop.
     public var heightDelta: Float?
     public var validFraction: Float
+    /// Depth-only, high-confidence, median distance at the tip, metres. Used for step and drop-off
+    /// detection only. Obstacles keep using `hitDistance`.
+    public var floorHit: Float?
+    /// Fraction of high-confidence depth pixels at the tip, 0...1.
+    public var floorConfidence: Float
 
     public init(hitDistance: Float?, expectedDistance: Float, length: Float, projection: TipProjection,
-                roughness: Float, hardness: Float, heightDelta: Float?, validFraction: Float) {
+                roughness: Float, hardness: Float, heightDelta: Float?, validFraction: Float,
+                floorHit: Float? = nil, floorConfidence: Float? = nil) {
         self.hitDistance = hitDistance
         self.expectedDistance = expectedDistance
         self.length = length
@@ -41,11 +47,27 @@ public struct CaneTipSample: Equatable, Sendable {
         self.hardness = min(1, max(0, hardness))
         self.heightDelta = heightDelta
         self.validFraction = validFraction
+        if let floorConfidence {
+            self.floorHit = floorHit
+            self.floorConfidence = min(1, max(0, floorConfidence))
+        } else {
+            self.floorHit = floorHit ?? hitDistance
+            self.floorConfidence = min(1, max(0, validFraction))
+        }
+    }
+
+    /// How far the floor seen at the tip is below the phone, metres, or nil if not trustworthy.
+    public var floorBelowPhone: Float? {
+        guard let floorHit, floorHit.isFinite, floorHit > 0.15 else { return nil }
+        let s = Float(sin(projection.rayDegreesBelowHorizon * .pi / 180))
+        guard s > 0.09 else { return nil }   // rays within ~5 degrees of the horizon can't judge the floor
+        return floorHit * s
     }
 
     public static func empty(length: Float, expected: Float, projection: TipProjection) -> CaneTipSample {
         CaneTipSample(hitDistance: nil, expectedDistance: expected, length: length, projection: projection,
-                      roughness: 0, hardness: 0.5, heightDelta: nil, validFraction: 0)
+                      roughness: 0, hardness: 0.5, heightDelta: nil, validFraction: 0,
+                      floorHit: nil, floorConfidence: 0)
     }
 }
 
@@ -87,6 +109,15 @@ public enum CaneTipSampler {
         let tipRect = sensorRect(cx: projection.viewX, cy: projection.viewY, half: tipHalfSize)
         let textureRect = sensorRect(cx: projection.viewX, cy: projection.viewY, half: textureHalfSize)
         let reading = DepthSampler.sample(grid, region: tipRect, options: options)
+        // Floor reading: high confidence only, median rather than nearest, so a tilted floor patch
+        // isn't biased short and single noisy pixels can't fake a step or a drop.
+        var floorOptions = options
+        floorOptions.minimumConfidence = .high
+        floorOptions.nearPercentile = 0.5
+        floorOptions.minimumValidFraction = 0.25
+        let floorReading = projection.inFieldOfView
+            ? DepthSampler.sample(grid, region: tipRect, options: floorOptions)
+            : .empty
         let roughness = SurfaceTexture.roughness(in: grid, region: textureRect, options: options)
 
         var hit = reading.distance
@@ -106,7 +137,8 @@ public enum CaneTipSampler {
                                        rayDegreesBelowHorizon: projection.rayDegreesBelowHorizon)
         return CaneTipSample(hitDistance: hit, expectedDistance: expected, length: length,
                              projection: projection, roughness: roughness, hardness: hardness,
-                             heightDelta: heightDelta, validFraction: reading.validFraction)
+                             heightDelta: heightDelta, validFraction: reading.validFraction,
+                             floorHit: floorReading.distance, floorConfidence: floorReading.validFraction)
     }
 
     /// Vertical difference between the hit and the expected ground, metres. Positive means the surface is higher (a step up).

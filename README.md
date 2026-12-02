@@ -63,6 +63,9 @@ Drop-off
 Step up
 : A bump, like the tip riding up a step or kerb.
 
+How steps and drop-offs are judged (1.1.1)
+: Lidanav first learns where the floor is, from a few steady readings at the tip, then compares every reading with that floor. Only high-confidence LiDAR depth counts, and a step or drop must last several frames (about a tenth of a second) before you feel it. Lost or doubtful depth never counts as a drop-off: the rumble just goes quiet. Tilting the phone doesn't fake a step, because the floor is measured as a height below the phone, not along the cane. If you walk onto the new level, after about a second and a half it quietly becomes the new floor. "Drop-off" and "Step up" are spoken at most once every 3 seconds. Obstacle clacks work the same as in 1.1.
+
 Head-height warning
 : A distinct double pulse, separate from the cane feel, because a cane cannot feel overhangs, branches or open truck doors. You can turn this off in Settings.
 
@@ -132,4 +135,4 @@ LiDAR scanning uses a lot of power. Lidanav uses the lowest camera resolution. I
 - `project.yml` is the XcodeGen spec. Run `xcodegen generate` to make `Lidanav.xcodeproj`.
 - `.github/workflows/build-ipa.yml` and `codemagic.yaml` build an unsigned `Lidanav.ipa` in the cloud.
 
-Bundle ID: `nz.charlie.lidanav`. Version 1.1, build 2.
+Bundle ID: `nz.charlie.lidanav`. Version 1.1.1, build 3.

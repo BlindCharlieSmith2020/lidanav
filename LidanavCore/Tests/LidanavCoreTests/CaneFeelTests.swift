@@ -78,7 +78,7 @@ final class SurfaceTextureTests: XCTestCase {
         // A ramping plane has a slope, but little high-frequency variation... actually neighbour diffs are constant and non-zero.
         // A 1% slope across 48 pixels of a 1.2 m surface is small. 0.01m * 2 / 48 ≈ 0.0004 per pixel, well below roughScale.
         var d = [Float](repeating: 0, count: 48 * 48)
-        var c = [UInt8](repeating: 2, count: 48 * 48)
+        let c = [UInt8](repeating: 2, count: 48 * 48)
         for y in 0..<48 {
             for x in 0..<48 { d[y * 48 + x] = 1.2 + 0.002 * Float(x) }
         }
@@ -90,7 +90,7 @@ final class SurfaceTextureTests: XCTestCase {
 
     func testNoisyDepthHasHighRoughness() {
         var d = [Float](repeating: 1.2, count: 48 * 48)
-        var c = [UInt8](repeating: 2, count: 48 * 48)
+        let c = [UInt8](repeating: 2, count: 48 * 48)
         for y in 0..<48 {
             for x in 0..<48 {
                 d[y * 48 + x] = 1.2 + ((x + y) % 2 == 0 ? 0.04 : -0.04)
@@ -120,6 +120,18 @@ final class CaneTipSamplerTests: XCTestCase {
         XCTAssertEqual(s.expectedDistance, 1.2, accuracy: 0.01)
         XCTAssertTrue(s.projection.inFieldOfView)
         XCTAssertEqual(s.roughness, 0, accuracy: 0.05)
+        XCTAssertEqual(s.floorHit!, 1.2, accuracy: 0.01)
+        XCTAssertEqual(s.floorConfidence, 1, accuracy: 0.01)
+    }
+
+    func testFloorReadingIgnoresLowConfidencePixels() {
+        let g = makeGrid(width: 48, height: 64, fill: 1.2, confidence: 1)
+        let cal = CaneCalibration(length: 1.2, pointingAngleDegrees: 40, matchPhoneTilt: true)
+        let s = CaneTipSampler.sample(grid: g, geometry: .typicalPortrait, calibration: cal,
+                                      cameraTiltDegrees: 40, viewToSensor: { ($0, $1) })
+        XCTAssertNotNil(s.hitDistance, "obstacle reading still uses the normal confidence setting")
+        XCTAssertNil(s.floorHit, "floor reading needs high confidence")
+        XCTAssertEqual(s.floorConfidence, 0)
     }
 
     func testPrefersCloserMeshHit() {
@@ -134,13 +146,45 @@ final class CaneTipSamplerTests: XCTestCase {
 }
 
 final class CaneFeelMapperTests: XCTestCase {
-    func tip(_ hit: Float?, expected: Float = 1.2, length: Float = 1.2,
-             roughness: Float = 0, hardness: Float = 0.6, height: Float? = nil) -> CaneTipSample {
+    static let s40 = Float(sin(40 * Double.pi / 180))
+    /// Floor 1.2 m along a 40 degree ray is 0.771 m below the phone.
+    static let floorBelow: Float = 1.2 * s40
+    static let kerbHit: Float = (floorBelow + 0.15) / s40   // 15 cm drop
+    static let stepHit: Float = (floorBelow - 0.15) / s40   // 15 cm step up
+
+    func tip(_ hit: Float?, expected: Float = 1.2, ray: Double = 40, roughness: Float = 0,
+             hardness: Float = 0.6, floorConfidence: Float = 1) -> CaneTipSample {
         let p = TipProjection(viewX: 0.5, viewY: 0.5, inFieldOfView: true,
-                              rayDegreesBelowHorizon: 40, extraPitchDegrees: 0)
-        let h = height ?? CaneTipSampler.heightOffset(hit: hit, expected: expected, rayDegreesBelowHorizon: 40)
-        return CaneTipSample(hitDistance: hit, expectedDistance: expected, length: length, projection: p,
-                             roughness: roughness, hardness: hardness, heightDelta: h, validFraction: hit == nil ? 0 : 1)
+                              rayDegreesBelowHorizon: ray, extraPitchDegrees: 0)
+        let h = CaneTipSampler.heightOffset(hit: hit, expected: expected, rayDegreesBelowHorizon: ray)
+        return CaneTipSample(hitDistance: hit, expectedDistance: expected, length: 1.2, projection: p,
+                             roughness: roughness, hardness: hardness, heightDelta: h,
+                             validFraction: hit == nil ? 0 : 1,
+                             floorHit: hit, floorConfidence: hit == nil ? 0 : floorConfidence)
+    }
+
+    /// Learns the floor with a few steady frames, 20 ms apart. Returns the next time.
+    @discardableResult
+    func settle(_ m: inout CaneFeelMapper, roughness: Float = 0, at t0: Double = 0) -> Double {
+        var t = t0
+        for _ in 0..<6 {
+            _ = m.update(sample: tip(1.2, roughness: roughness), yawRateDegreesPerSecond: 0, now: t)
+            t += 0.02
+        }
+        return t
+    }
+
+    /// Feeds the same sample for `seconds` at 50 frames a second and returns every event.
+    func feed(_ m: inout CaneFeelMapper, _ sample: CaneTipSample, from t0: Double, seconds: Double,
+              last: inout CaneHapticState) -> (events: [CaneEvent], next: Double) {
+        var events: [CaneEvent] = []
+        var t = t0
+        while t < t0 + seconds - 1e-9 {
+            last = m.update(sample: sample, yawRateDegreesPerSecond: 0, now: t)
+            if last.event != .none { events.append(last.event) }
+            t += 0.02
+        }
+        return (events, t)
     }
 
     func testSilentInAirUntilTheTipTouches() {
@@ -148,16 +192,19 @@ final class CaneFeelMapperTests: XCTestCase {
         let s = m.update(sample: tip(nil), yawRateDegreesPerSecond: 0, now: 0)
         XCTAssertEqual(s.contact, .none)
         XCTAssertEqual(s.surface, .silence)
-        XCTAssertEqual(s.event, .none)
         let far = m.update(sample: tip(3.5), yawRateDegreesPerSecond: 0, now: 0.05)
         XCTAssertEqual(far.contact, .none)
         XCTAssertEqual(far.event, .none)
+        XCTAssertNil(m.floorBaseline)
     }
 
-    func testGroundContactIsALowSlideOnASmoothFloor() {
+    func testLearnsTheFloorThenSlidesSoftly() {
         var m = CaneFeelMapper()
-        let s = m.update(sample: tip(1.2, roughness: 0), yawRateDegreesPerSecond: 0, now: 0)
+        let t = settle(&m)
+        XCTAssertEqual(m.floorBaseline!, Self.floorBelow, accuracy: 0.005)
+        let s = m.update(sample: tip(1.2), yawRateDegreesPerSecond: 0, now: t)
         XCTAssertEqual(s.contact, .sliding)
+        XCTAssertEqual(s.event, .none)
         if case let .sliding(intensity, sharpness, ticks, _) = s.surface {
             XCTAssertGreaterThan(intensity, 0.05)
             XCTAssertLessThan(intensity, 0.3)
@@ -170,7 +217,8 @@ final class CaneFeelMapperTests: XCTestCase {
 
     func testRoughGroundIsGrainierAndTicked() {
         var m = CaneFeelMapper()
-        let s = m.update(sample: tip(1.2, roughness: 0.85), yawRateDegreesPerSecond: 0, now: 0)
+        let t = settle(&m, roughness: 0.85)
+        let s = m.update(sample: tip(1.2, roughness: 0.85), yawRateDegreesPerSecond: 0, now: t)
         if case let .sliding(intensity, sharpness, ticks, tickI) = s.surface {
             XCTAssertGreaterThan(sharpness, 0.4)
             XCTAssertGreaterThan(intensity, 0.15)
@@ -179,31 +227,49 @@ final class CaneFeelMapperTests: XCTestCase {
         } else {
             XCTFail("expected sliding, got \(s.surface)")
         }
-        let smooth = CaneFeelMapper().sliding(roughness: 0)
-        let rough = CaneFeelMapper().sliding(roughness: 0.85)
-        if case let .sliding(_, shSmooth, _, _) = smooth, case let .sliding(_, shRough, _, _) = rough {
-            XCTAssertGreaterThan(shRough, shSmooth)
-        }
     }
+
+    // MARK: Obstacles: must behave exactly as before
 
     func testObstacleClackThenPress() {
         var m = CaneFeelMapper()
-        _ = m.update(sample: tip(1.2), yawRateDegreesPerSecond: 0, now: 0)
-        let hit = m.update(sample: tip(0.6, hardness: 0.9), yawRateDegreesPerSecond: 0, now: 0.05)
+        let t = settle(&m)
+        let hit = m.update(sample: tip(0.6, hardness: 0.9), yawRateDegreesPerSecond: 0, now: t)
         XCTAssertEqual(hit.contact, .obstacle)
         XCTAssertEqual(hit.event, .clack)
-        XCTAssertEqual(hit.eventSequence, 1)
         if case let .pressing(intensity, sharpness) = hit.surface {
             XCTAssertGreaterThan(intensity, 0.6)
             XCTAssertGreaterThan(sharpness, 0.5)
         } else {
             XCTFail("expected pressing, got \(hit.surface)")
         }
-        let hold = m.update(sample: tip(0.6, hardness: 0.9), yawRateDegreesPerSecond: 0, now: 0.1)
-        XCTAssertEqual(hold.contact, .obstacle)
+        let hold = m.update(sample: tip(0.6, hardness: 0.9), yawRateDegreesPerSecond: 0, now: t + 0.02)
         XCTAssertEqual(hold.event, .none)
-        XCTAssertEqual(hold.eventSequence, 1, "sequence must not increase without a new event")
+        XCTAssertEqual(hold.eventSequence, hit.eventSequence, "no new event while resting on it")
         if case .pressing = hold.surface { } else { XCTFail("should keep pressing") }
+    }
+
+    func testObstacleClacksStraightAwayEvenBeforeTheFloorIsLearned() {
+        var m = CaneFeelMapper()
+        let s = m.update(sample: tip(0.6, hardness: 0.9), yawRateDegreesPerSecond: 0, now: 0)
+        XCTAssertEqual(s.event, .clack, "obstacles need no persistence or floor")
+    }
+
+    func testObstacleClacksEvenWhenFloorConfidenceIsLow() {
+        var m = CaneFeelMapper()
+        let t = settle(&m)
+        let s = m.update(sample: tip(0.6, floorConfidence: 0.05), yawRateDegreesPerSecond: 0, now: t)
+        XCTAssertEqual(s.event, .clack)
+    }
+
+    func testLosingTheObstacleIsNotADropOff() {
+        var m = CaneFeelMapper()
+        var t = settle(&m)
+        _ = m.update(sample: tip(0.6), yawRateDegreesPerSecond: 0, now: t); t += 0.02
+        var last = CaneHapticState.idle
+        let r = feed(&m, tip(nil), from: t, seconds: 1, last: &last)
+        XCTAssertTrue(r.events.isEmpty, "got \(r.events)")
+        XCTAssertEqual(last.surface, .silence)
     }
 
     func testHarderObstacleMakesAStrongerPress() {
@@ -217,76 +283,152 @@ final class CaneFeelMapperTests: XCTestCase {
         }
     }
 
-    func testDropOffFallsThenThuds() {
+    // MARK: No false steps or drop-offs
+
+    func testASingleFrameSpikeIsIgnored() {
         var m = CaneFeelMapper()
-        _ = m.update(sample: tip(1.2), yawRateDegreesPerSecond: 0, now: 0)
-        let start = m.update(sample: tip(2.4), yawRateDegreesPerSecond: 0, now: 0.05)
-        XCTAssertEqual(start.contact, .falling)
-        XCTAssertEqual(start.surface, .falling)
-        XCTAssertEqual(start.event, .none, "the thud comes after a short fall, not instantly")
-        let mid = m.update(sample: tip(2.4), yawRateDegreesPerSecond: 0, now: 0.10)
-        XCTAssertEqual(mid.event, .none)
-        let land = m.update(sample: tip(2.4), yawRateDegreesPerSecond: 0, now: 0.40)
-        XCTAssertEqual(land.contact, .falling)
-        XCTAssertEqual(land.event, .thud)
-        let after = m.update(sample: tip(2.4), yawRateDegreesPerSecond: 0, now: 0.55)
-        XCTAssertEqual(after.event, .none, "only one thud per fall")
-        XCTAssertEqual(after.surface, .falling)
+        var t = settle(&m)
+        for hit in [Self.kerbHit, 1.2, Self.stepHit, 1.2, Self.kerbHit, Self.kerbHit, 1.2] {
+            let s = m.update(sample: tip(hit), yawRateDegreesPerSecond: 0, now: t)
+            XCTAssertEqual(s.event, .none)
+            XCTAssertEqual(s.contact, .sliding)
+            t += 0.02
+        }
     }
 
-    func testLandingOnALowerSurfaceThudsAndResumesSliding() {
-        var m = CaneFeelMapper()
-        _ = m.update(sample: tip(1.2), yawRateDegreesPerSecond: 0, now: 0)
-        _ = m.update(sample: tip(2.0), yawRateDegreesPerSecond: 0, now: 0.05)
-        // A new, lower ground at the new expected distance of 2.0 is a landing.
-        let land = m.update(sample: tip(2.0, expected: 2.0), yawRateDegreesPerSecond: 0, now: 0.20)
-        XCTAssertEqual(land.event, .thud)
-        XCTAssertEqual(land.contact, .sliding)
+    func testNoisyFloorNeverAnnounces() {
+        var m = CaneFeelMapper(calibration: CaneCalibration(sensitivity: 1))
+        var t = settle(&m)
+        var seed: UInt32 = 12345
+        for _ in 0..<500 {
+            seed = seed &* 1_103_515_245 &+ 12345
+            let noise = (Float(seed >> 16 & 0x7fff) / 32767 - 0.5) * 0.10   // +/- 5 cm of floor height
+            let hit = (Self.floorBelow + noise) / Self.s40
+            let s = m.update(sample: tip(hit), yawRateDegreesPerSecond: 0, now: t)
+            XCTAssertEqual(s.event, .none, "false event at \(t)")
+            t += 0.02
+        }
     }
 
-    func testStepUpIsABump() {
+    func testLowConfidenceReadingsNeverMakeADropOffOrStep() {
         var m = CaneFeelMapper()
-        _ = m.update(sample: tip(1.2), yawRateDegreesPerSecond: 0, now: 0)
-        // ~15 cm higher surface along a 40° ray: closer by 0.15/sin(40) ≈ 0.23 m.
-        let closer: Float = 1.2 - 0.23
-        let bump = m.update(sample: tip(closer), yawRateDegreesPerSecond: 0, now: 0.05)
-        XCTAssertEqual(bump.event, .bump)
-        XCTAssertEqual(bump.contact, .sliding)
-        let stay = m.update(sample: tip(closer), yawRateDegreesPerSecond: 0, now: 0.10)
-        XCTAssertEqual(stay.event, .none)
+        let t = settle(&m)
+        var last = CaneHapticState.idle
+        let r1 = feed(&m, tip(Self.kerbHit, floorConfidence: 0.1), from: t, seconds: 1, last: &last)
+        XCTAssertTrue(r1.events.isEmpty)
+        XCTAssertEqual(last.contact, .none, "goes quiet once confidence has been low for a while")
+        let r2 = feed(&m, tip(Self.stepHit, floorConfidence: 0.1), from: r1.next, seconds: 1, last: &last)
+        XCTAssertTrue(r2.events.isEmpty)
+    }
+
+    func testLostDepthIsNotADropOff() {
+        var m = CaneFeelMapper()
+        let t = settle(&m)
+        var last = CaneHapticState.idle
+        let r = feed(&m, tip(nil), from: t, seconds: 1, last: &last)
+        XCTAssertTrue(r.events.isEmpty, "got \(r.events)")
+        XCTAssertEqual(last.surface, .silence)
+    }
+
+    func testTiltingThePhoneDoesNotFakeAStepOrDrop() {
+        // With "match the phone's tilt", the cane angle follows the phone, but the floor stays put.
+        var m = CaneFeelMapper()
+        var t = settle(&m)
+        for ray in [40.0, 50, 60, 55, 45, 35, 30, 40] {
+            let s = Float(sin(ray * Double.pi / 180))
+            let hit = Self.floorBelow / s
+            for _ in 0..<15 {
+                let st = m.update(sample: tip(hit, expected: 1.2, ray: ray), yawRateDegreesPerSecond: 0, now: t)
+                XCTAssertEqual(st.event, .none, "false event at \(ray) degrees")
+                t += 0.02
+            }
+        }
+    }
+
+    // MARK: Real steps and drop-offs
+
+    func testRealKerbFallsThenThudsOnce() {
+        var m = CaneFeelMapper()
+        let t = settle(&m)
+        var last = CaneHapticState.idle
+        var sawFalling = false
+        var events: [CaneEvent] = []
+        var now = t
+        for _ in 0..<40 {
+            last = m.update(sample: tip(Self.kerbHit), yawRateDegreesPerSecond: 0, now: now)
+            if last.surface == .falling { sawFalling = true }
+            if last.event != .none { events.append(last.event) }
+            now += 0.02
+        }
+        XCTAssertTrue(sawFalling, "the rumble should drop away before the thud")
+        XCTAssertEqual(events, [.thud])
+        XCTAssertEqual(last.contact, .falling)
+    }
+
+    func testKerbNeedsSeveralFramesBeforeFalling() {
+        var m = CaneFeelMapper()
+        var t = settle(&m)
+        for _ in 0..<3 {
+            let s = m.update(sample: tip(Self.kerbHit), yawRateDegreesPerSecond: 0, now: t)
+            XCTAssertEqual(s.contact, .sliding)
+            t += 0.02
+        }
+    }
+
+    func testStepUpBumpsOnceAndReturningIsQuiet() {
+        var m = CaneFeelMapper()
+        let t = settle(&m)
+        var last = CaneHapticState.idle
+        let up = feed(&m, tip(Self.stepHit), from: t, seconds: 0.5, last: &last)
+        XCTAssertEqual(up.events, [.bump])
+        XCTAssertEqual(last.contact, .sliding)
+        let back = feed(&m, tip(1.2), from: up.next, seconds: 0.5, last: &last)
+        XCTAssertTrue(back.events.isEmpty)
+    }
+
+    func testWalkingDownAKerbBecomesTheNewFloorSilently() {
+        var m = CaneFeelMapper()
+        let t = settle(&m)
+        var last = CaneHapticState.idle
+        let r = feed(&m, tip(Self.kerbHit), from: t, seconds: 3, last: &last)
+        XCTAssertEqual(r.events, [.thud])
+        XCTAssertEqual(m.level, .floor)
+        XCTAssertEqual(m.floorBaseline!, Self.floorBelow + 0.15, accuracy: 0.01)
+        XCTAssertEqual(last.contact, .sliding)
     }
 
     func testHighSensitivityFlagsASmallerDrop() {
+        let ninecm = (Self.floorBelow + 0.09) / Self.s40
         var high = CaneFeelMapper(calibration: CaneCalibration(sensitivity: 1))
         var low = CaneFeelMapper(calibration: CaneCalibration(sensitivity: 0.2))
-        _ = high.update(sample: tip(1.2), yawRateDegreesPerSecond: 0, now: 0)
-        _ = low.update(sample: tip(1.2), yawRateDegreesPerSecond: 0, now: 0)
-        // 9 cm drop along the 40° ray: farther by 0.09/sin(40) ≈ 0.14 m.
-        let farther: Float = 1.2 + 0.14
-        XCTAssertLessThan(high.dropMargin(), low.dropMargin())
-        let h = high.update(sample: tip(farther), yawRateDegreesPerSecond: 0, now: 0.05)
-        let l = low.update(sample: tip(farther), yawRateDegreesPerSecond: 0, now: 0.05)
-        XCTAssertEqual(h.contact, .falling, "high sensitivity should feel a 9 cm drop")
-        XCTAssertEqual(l.contact, .sliding, "low sensitivity should ignore a 9 cm dip")
+        let t = settle(&high)
+        settle(&low)
+        var lh = CaneHapticState.idle, ll = CaneHapticState.idle
+        let h = feed(&high, tip(ninecm), from: t, seconds: 0.6, last: &lh)
+        let l = feed(&low, tip(ninecm), from: t, seconds: 0.6, last: &ll)
+        XCTAssertEqual(h.events, [.thud])
+        XCTAssertTrue(l.events.isEmpty)
     }
+
+    // MARK: Technique, texture, reset
 
     func testTwoPointTouchIsSilentWhileSlidingAndTapsOnReversal() {
         var m = CaneFeelMapper(technique: .twoPointTouch)
-        let slide = m.update(sample: tip(1.2), yawRateDegreesPerSecond: 40, now: 0)
+        let t = settle(&m)
+        let slide = m.update(sample: tip(1.2), yawRateDegreesPerSecond: 40, now: t)
         XCTAssertEqual(slide.contact, .sliding)
         XCTAssertEqual(slide.surface, .silence)
-        XCTAssertEqual(slide.event, .none)
-        _ = m.update(sample: tip(1.2), yawRateDegreesPerSecond: 50, now: 0.1)
-        let tap = m.update(sample: tip(1.2), yawRateDegreesPerSecond: -40, now: 0.2)
+        _ = m.update(sample: tip(1.2), yawRateDegreesPerSecond: 50, now: t + 0.1)
+        let tap = m.update(sample: tip(1.2), yawRateDegreesPerSecond: -40, now: t + 0.2)
         XCTAssertEqual(tap.event, .sweepTap)
-        let again = m.update(sample: tip(1.2), yawRateDegreesPerSecond: -40, now: 0.25)
+        let again = m.update(sample: tip(1.2), yawRateDegreesPerSecond: -40, now: t + 0.25)
         XCTAssertEqual(again.event, .none)
     }
 
     func testTwoPointStillClacksOnAnObstacle() {
         var m = CaneFeelMapper(technique: .twoPointTouch)
-        _ = m.update(sample: tip(1.2), yawRateDegreesPerSecond: 0, now: 0)
-        let hit = m.update(sample: tip(0.55), yawRateDegreesPerSecond: 0, now: 0.05)
+        let t = settle(&m)
+        let hit = m.update(sample: tip(0.55), yawRateDegreesPerSecond: 0, now: t)
         XCTAssertEqual(hit.event, .clack)
         if case .pressing = hit.surface { } else { XCTFail("obstacle press should still play in two-point touch") }
     }
@@ -301,12 +443,13 @@ final class CaneFeelMapperTests: XCTestCase {
         }
     }
 
-    func testResetClearsFallState() {
+    func testResetForgetsTheFloor() {
         var m = CaneFeelMapper()
-        _ = m.update(sample: tip(1.2), yawRateDegreesPerSecond: 0, now: 0)
-        _ = m.update(sample: tip(2.4), yawRateDegreesPerSecond: 0, now: 0.05)
+        settle(&m)
+        XCTAssertNotNil(m.floorBaseline)
         m.reset()
-        let s = m.update(sample: tip(nil), yawRateDegreesPerSecond: 0, now: 1)
+        XCTAssertNil(m.floorBaseline)
+        let s = m.update(sample: tip(nil), yawRateDegreesPerSecond: 0, now: 5)
         XCTAssertEqual(s.contact, .none)
         XCTAssertEqual(s.event, .none)
     }

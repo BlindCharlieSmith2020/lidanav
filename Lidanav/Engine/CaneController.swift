@@ -24,6 +24,8 @@ final class CaneController: ObservableObject {
     private var headDebounce = DropOffDebouncer(window: 3, required: 2)
     private var noDepth = NoDepthMonitor(holdSeconds: 0.7)
     private var lastStatusUpdate: TimeInterval = 0
+    private var lastDropSpoken: TimeInterval = -100
+    private var lastStepSpoken: TimeInterval = -100
     private var wasDropOff = false
     private var wasHead = false
     private var wasWarning = false
@@ -279,10 +281,14 @@ final class CaneController: ObservableObject {
 
         if feel.event == .clack {
             speech.notice("Obstacle")
-        } else if feel.event == .thud {
+        } else if feel.event == .thud, now - lastDropSpoken >= 3 {
+            lastDropSpoken = now
             speech.notice("Drop-off")
-        } else if feel.event == .bump {
+        } else if feel.event == .bump, now - lastStepSpoken >= 3 {
+            lastStepSpoken = now
             speech.notice("Step up")
+        } else if feel.event == .thud || feel.event == .bump {
+            // Felt, but spoken recently: don't repeat the word.
         } else if head && !wasHead {
             speech.notice("Head height")
         } else if warning && feel.contact == .none && !wasWarning {
