@@ -2,7 +2,7 @@
 
 Lidanav turns the LiDAR Scanner on an iPhone Pro into vibrations, like the tip of a mobility cane.
 
-Version 1.2 adds a spoken calibration phase. Version 1.1 added a full haptic cane. The virtual tip, about 1.2 metres ahead (you can set this to your own cane length), slides on the ground, clacks when it hits something, falls off a kerb with a thud, and bumps up a step. You can also switch back to Classic, which is the original 1.0 tap rhythm: the closer something is, the faster and stronger the taps.
+Version 1.3 adds PlayStation 5 DualSense controller haptics: the cane feel can come through the controller, with left and right handles for direction and adaptive triggers. Version 1.2 added a spoken calibration phase. Version 1.1 added a full haptic cane. The virtual tip, about 1.2 metres ahead (you can set this to your own cane length), slides on the ground, clacks when it hits something, falls off a kerb with a thud, and bumps up a step. You can also switch back to Classic, which is the original 1.0 tap rhythm: the closer something is, the faster and stronger the taps.
 
 Lidanav is an experimental aid. Use it alongside your cane or guide dog, never instead of them.
 
@@ -50,6 +50,59 @@ The calibration is saved, so next time scanning starts straight away. To calibra
 Settings also has "Calibrate every time I start" (off by default) and "Forget calibration".
 
 Steps and drop-offs are judged against your calibrated floor. The floor Lidanav uses can't drift more than 12 centimetres from it, and a different surface at the start, such as a low platform, can't become "the floor". Fast sweeps or turns don't count, because depth lags behind fast motion. Readings that flicker and disagree with each other don't count either. Very shallow rays don't count, and far tips need a slightly bigger change. If you stand at a kerb edge for a while, it stays marked as a drop-off and isn't announced again. After about 4 seconds it's accepted as the new floor. Obstacles work exactly as before.
+
+## Using a DualSense (new in 1.3)
+
+Lidanav can play the cane feel through a PlayStation 5 DualSense controller instead of, or as well as, the iPhone. The DualSense has two vibration motors in its handles, which can be finer than the phone's. Hold the controller like the handle of a cane, and keep the iPhone in your other hand or in a chest or waist holder, pointing at the floor.
+
+### Pairing
+
+1. On the controller, hold the PS button and the Create button (the small one left of the touchpad) together until the light bar flashes.
+2. On the iPhone, open the Settings app, then Bluetooth, and choose "DualSense Wireless Controller" under Other Devices.
+3. Open Lidanav. It says "DualSense connected", then the battery level, and then where the haptics will come from. You only pair once. After that, press the PS button to reconnect.
+
+### Choosing the output
+
+In Settings, under DualSense controller:
+
+- Haptics output: iPhone, DualSense, or iPhone and DualSense. The default is DualSense. If no controller is connected, Lidanav uses the iPhone by itself, so you never lose the cane feel.
+- DualSense status and a Read DualSense battery button.
+- DualSense intensity, 20 to 150 percent. It is added to Vibration strength under Feedback.
+- Left and right direction.
+- Adaptive triggers.
+- Light bar shows distance.
+
+If the controller disconnects, goes flat or its vibration stops, Lidanav says "DualSense disconnected. Using iPhone vibration." and carries on from the phone straight away. When it reconnects, Lidanav says so and goes back. If the battery is low when you start, Lidanav tells you.
+
+### How each feel plays on the controller
+
+- Smooth floor, grass and gravel: a steady rumble in both handles. Smooth is nearly still. Grass swishes in and out. Gravel crackles, with grains that jump from handle to handle.
+- Sweeping: as you sweep the phone left and right, the rumble moves smoothly towards the side you are sweeping to. The left handle is a little deeper and the right a little crisper.
+- Obstacle clack: a sharp crack on the side where the tip hit, with a faint echo in the other handle, and a dull thump if it was straight ahead. Harder surfaces crack twice. Then a firm press in both handles while the cane rests on it.
+- Step up: two taps in one handle, the second firmer, so it rises. It feels like "da-dum".
+- Drop-off: the rumble stops, then a heavy thud in both handles, then a softer aftershock. It feels like a fall, and it is not a rising bump.
+- Two-point touch tap: a crisp tap in the handle on the side where your sweep turned round.
+- Head-height: left handle, then right handle, then both. Nothing else feels like it.
+- No depth: a long soft fade in both handles.
+- Classic style: the same taps and buzzes as before, in both handles.
+
+### Adaptive triggers
+
+When "Adaptive triggers" is on, only the right trigger (R2) is used:
+
+- R2 gets stiffer as something gets closer. Nothing ahead, no resistance. Against an obstacle, it is at full resistance.
+- At a drop-off it buzzes for half a second.
+- On a step up it gives a short click.
+
+The left trigger is never used. The triggers go back to normal when you stop scanning, leave the app, switch off the setting or the controller disconnects.
+
+### The light bar
+
+It goes green when it's clear, through amber, to red when something is close, purple at a drop-off and grey when there's no depth. It makes no difference to the vibration. You can turn it off in Settings, and your controller's own colour is put back when you stop.
+
+### What to expect
+
+The DualSense's vibration through iPhone is not the same as on a PS5 console. Apple only lets apps play haptic events with a strength and a sharpness on each handle. It does not let apps play audio-style waveforms, as PS5 games do. So expect a clear and well-shaped rumble, but not the detailed "feel of sand" you may know from PS5 games. The Haptic test screen plays each feel on the output you chose, so try it first. Use it alongside your cane, never instead of it.
 
 ## Modes
 
@@ -147,16 +200,18 @@ LiDAR scanning uses a lot of power. Lidanav uses the lowest camera resolution. I
 - The LiDAR range is about 5 metres.
 - It only senses where the phone points, and around the virtual cane tip.
 - Low light doesn't stop LiDAR, but motion tracking gets worse. Lidanav says "Low light. Depth may be less reliable." if it stays dark.
+- The DualSense feel in 1.3 has been built and unit-tested but not yet felt on real hardware, so the strengths and the trigger settings may need tuning.
 - This version has not been tested on an iPhone. Please try the haptic test screen first, then try it alongside your cane, never instead of it.
 
 ## For developers
 
 - `Lidanav/` is the iOS app, in SwiftUI. It uses ARKit for depth and the scene mesh, Core Haptics for vibration (including continuous events with dynamic parameter curves), and AVSpeechSynthesizer for speech.
 - `LidanavCore/` is a Swift package with all the pure logic: depth sampling with confidence filtering, field-of-view maths, the virtual cane tip, surface roughness, cane-feel mapping, drop-off detection, head-height detection, speech throttling and power policy. It has no Apple-only dependencies, so its tests run on Linux or macOS: `cd LidanavCore && swift test`.
+- The DualSense code uses only Apple's GameController framework (`GCDualSenseGamepad`, `GCDeviceHaptics`, `GCDualSenseAdaptiveTrigger`, `GCDeviceLight`, `GCDeviceBattery`) and Core Haptics. There is no Sony SDK. All the choices (output routing and fallback, which handle plays what, trigger effects, light colour, spoken messages) are in LidanavCore (`HapticRouting`, `PadHapticPlanner`, `PadTriggers`, `SweepTracker`) and are unit-tested without hardware. `Lidanav/Engine/DualSenseHaptics.swift` only plays what they return. See DUALSENSE-NOTES.md.
 - `project.yml` is the XcodeGen spec. Run `xcodegen generate` to make `Lidanav.xcodeproj`.
 - `.github/workflows/build-ipa.yml` and `codemagic.yaml` build an unsigned `Lidanav.ipa` in the cloud.
 
-Bundle ID: `nz.charlie.lidanav`. Version 1.2, build 4.
+Bundle ID: `nz.charlie.lidanav`. Version 1.3, build 5.
 
 ## Licence
 
