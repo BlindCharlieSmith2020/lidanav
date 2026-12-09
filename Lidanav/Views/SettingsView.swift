@@ -73,6 +73,39 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("Haptics output", selection: $settings.hapticOutput) {
+                        ForEach(HapticOutputChoice.allCases) { choice in
+                            Text(choice.spokenName).tag(choice)
+                        }
+                    }
+                    .accessibilityHint(settings.hapticOutput.hint)
+                    Text(controller.padSummary())
+                        .accessibilityLabel("DualSense status")
+                        .accessibilityValue(controller.padSummary())
+                    Button("Read DualSense battery") { controller.speakPadBattery() }
+                        .accessibilityHint("Speaks the controller's battery level.")
+                    VStack(alignment: .leading) {
+                        Text("DualSense intensity: \(SettingsStore.percent(settings.padIntensity))")
+                        Slider(value: $settings.padIntensity,
+                               in: Double(PadPlanner.intensityRange.lowerBound)...Double(PadPlanner.intensityRange.upperBound),
+                               step: 0.1)
+                            .accessibilityLabel("DualSense intensity")
+                            .accessibilityValue(SettingsStore.percent(settings.padIntensity))
+                            .accessibilityHint("How strong the controller vibration is. It is added to Vibration strength under Feedback.")
+                    }
+                    Toggle("Left and right direction", isOn: $settings.padDirectional)
+                        .accessibilityHint("When on, the left handle buzzes more when the cane is on your left, and the right handle when it is on your right. Obstacles and taps come through the handle on that side.")
+                    Toggle("Adaptive triggers", isOn: $settings.padTriggers)
+                        .accessibilityHint("When on, the R2 trigger gets stiffer as something gets closer, buzzes at a drop-off and clicks on a step up. Triggers go back to normal when Lidanav stops.")
+                    Toggle("Light bar shows distance", isOn: $settings.padLightBar)
+                        .accessibilityHint("The controller's light changes from green to red as something gets closer. It makes no difference to the vibration.")
+                } header: {
+                    Text("DualSense controller")
+                } footer: {
+                    Text("Pair it first: hold the PS and Create buttons until the light bar flashes, then choose it in the Settings app under Bluetooth. If it disconnects, Lidanav says so and uses the iPhone.")
+                }
+
+                Section {
                     Text(settings.calibrationSummary)
                         .accessibilityLabel("Calibration")
                         .accessibilityValue(settings.calibrationSummary)
@@ -158,6 +191,7 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showingHapticTest) {
                 HapticTestView()
+                    .environmentObject(controller)
             }
         }
     }

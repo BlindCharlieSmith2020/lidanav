@@ -16,7 +16,15 @@ final class CaneController: ObservableObject {
 
     let settings: SettingsStore
     private let scanner = DepthScanner()
-    private let haptics = HapticController()
+    let haptics = HapticRouter()
+    private let monitor = ControllerMonitor()
+    private var sweep = SweepTracker()
+    private var currentPan: Float = 0
+    private var padFailed = false
+    private var lastOutputChoice: HapticOutputChoice?
+    /// True while a DualSense is connected. Settings shows the controller's status from this.
+    @Published private(set) var padConnected = false
+    private(set) var currentRoute = HapticRoute.phoneOnly
     private let speech = SpeechController()
     private let power = PowerMonitor()
     private var cancellables: Set<AnyCancellable> = []
@@ -53,6 +61,13 @@ final class CaneController: ObservableObject {
             Task { @MainActor in self?.status = text }
         }
         power.onChange = { [weak self] decision in self?.apply(decision) }
+        padConnected = monitor.isConnected
+        lastOutputChoice = settings.hapticOutput
+        monitor.onEvent = { [weak self] event in self?.controllerEvent(event) }
+        haptics.onPadFailure = { [weak self] in
+            Task { @MainActor in self?.padHapticsFailed() }
+        }
+        updateRoute()
         settings.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -105,10 +120,10 @@ final class CaneController: ObservableObject {
         resetFilters()
         power.hapticStyle = settings.hapticStyle
         scanner.settings = settings.scanSettings
+        padFailed = false
+        updateRoute()
         do {
-            if HapticController.isSupported {
-                try haptics.start(tones: settings.tonesEnabled)
-            }
+            try haptics.start(tones: settings.tonesEnabled)
         } catch {
             status = "Vibration could not start: \(error.localizedDescription)"
         }
@@ -122,7 +137,7 @@ final class CaneController: ObservableObject {
             beginCalibration()
         } else {
             phase = .scanning
-            speech.announce("Started. \(settings.mode.spokenName).")
+            speech.announce("Started. \(settings.mode.spokenName).\(padStartNote)")
         }
     }
 
@@ -213,6 +228,98 @@ final class CaneController: ObservableObject {
         speech.announce(status)
     }
 
+    // MARK: - DualSense
+
+    /// The controller settings as the haptics engine wants them.
+    var padConfig: DualSenseHaptics.Config {
+        var config = DualSenseHaptics.Config()
+        config.planner = PadPlanner(directional: settings.padDirectional, intensity: Float(settings.padIntensity))
+        config.triggersEnabled = settings.padTriggers
+        config.lightBarEnabled = settings.padLightBar
+        return config
+    }
+
+    private func updateRoute() {
+        let available = monitor.isConnected && !padFailed
+        currentRoute = HapticRouting.route(choice: settings.hapticOutput, controllerAvailable: available)
+        if padConnected != monitor.isConnected { padConnected = monitor.isConnected }
+        haptics.configure(route: currentRoute, controller: monitor.controller, config: padConfig)
+    }
+
+    private func controllerEvent(_ event: ControllerMonitor.Event) {
+        switch event {
+        case .connected:
+            padFailed = false
+            updateRoute()
+            speech.announce(PadSpeech.connected(choice: settings.hapticOutput, level: monitor.batteryLevel,
+                                                state: monitor.batteryState))
+            haptics.confirm()
+        case .disconnected:
+            updateRoute()
+            speech.announce(PadSpeech.disconnected(choice: settings.hapticOutput))
+        }
+    }
+
+    private func padHapticsFailed() {
+        guard !padFailed else { return }
+        padFailed = true
+        updateRoute()
+        speech.announce(PadSpeech.hapticsStopped)
+    }
+
+    /// When the output is changed to DualSense but none is connected, say the phone is being used.
+    private func announceOutputChoiceIfNeeded() {
+        let choice = settings.hapticOutput
+        defer { lastOutputChoice = choice }
+        guard lastOutputChoice != nil, lastOutputChoice != choice else { return }
+        if HapticRouting.isFallback(choice: choice, controllerAvailable: monitor.isConnected && !padFailed) {
+            speech.announce("No DualSense connected. Using iPhone vibration until it connects.")
+        } else if choice == .iPhone {
+            speech.announce("Haptics from the iPhone.")
+        } else if choice == .dualSense {
+            speech.announce("Haptics from the DualSense.")
+        } else {
+            speech.announce("Haptics from the iPhone and the DualSense.")
+        }
+    }
+
+    private var padStartNote: String {
+        guard currentRoute.controller else { return "" }
+        var text = " Using the DualSense."
+        if let battery = monitor.batterySpeech, battery.hasPrefix("Battery low") {
+            text += " \(battery)."
+        }
+        return text
+    }
+
+    /// One line for Settings, for example "DualSense connected. Battery 80 percent".
+    func padSummary() -> String {
+        guard monitor.isConnected else { return "No DualSense connected" }
+        var text = "DualSense connected"
+        if let battery = monitor.batterySpeech { text += ". \(battery)" }
+        if padFailed { text += ". Its vibration stopped, so the iPhone is being used" }
+        return text
+    }
+
+    func speakPadBattery() {
+        if !monitor.isConnected {
+            speech.announce("No DualSense connected.")
+        } else if let battery = monitor.batterySpeech {
+            speech.announce("DualSense. \(battery).")
+        } else {
+            speech.announce("The DualSense didn't report its battery.")
+        }
+    }
+
+    /// A separate output for the haptic test screen, set up like the live one.
+    func makeTestRouter() -> HapticRouter {
+        let router = HapticRouter()
+        let available = monitor.isConnected && !padFailed
+        router.configure(route: HapticRouting.route(choice: settings.hapticOutput, controllerAvailable: available),
+                         controller: monitor.controller, config: padConfig)
+        return router
+    }
+
     // MARK: - Settings and power
 
     private func settingsChanged() {
@@ -225,9 +332,10 @@ final class CaneController: ObservableObject {
             if self.phase != .calibrating { self.scanner.settings = newSettings }
             self.spoken.minimumInterval = self.settings.speechInterval
             self.spoken.repeatInterval = max(self.settings.speechInterval * 3, 6)
+            self.updateRoute()
+            self.announceOutputChoiceIfNeeded()
             if self.isRunning, self.hapticsTonesMismatch() {
-                self.haptics.stop()
-                try? self.haptics.start(tones: self.settings.tonesEnabled)
+                self.haptics.restartPhone(tones: self.settings.tonesEnabled)
             }
         }
     }
@@ -263,6 +371,8 @@ final class CaneController: ObservableObject {
         headDebounce.reset()
         noDepth.reset()
         caneMapper.reset()
+        sweep.reset()
+        currentPan = 0
         caneMapper.floorCalibration = settings.floorCalibration
         caneMapper.calibration = settings.caneCalibration
         caneMapper.technique = settings.sweepTechnique
@@ -286,6 +396,7 @@ final class CaneController: ObservableObject {
             return
         }
         let now = frame.timestamp
+        currentPan = sweep.update(yawRate: frame.yawRateDegreesPerSecond, now: now)
         caneMapper.floorCalibration = settings.floorCalibration
         caneMapper.calibration = settings.caneCalibration
         caneMapper.technique = settings.sweepTechnique
@@ -317,6 +428,7 @@ final class CaneController: ObservableObject {
         state.dropOff = dropOff
         state.headAlert = head
         state.cue = mapper.cue(for: distance)
+        state.closeness = state.cue.closeness
         haptics.update(state)
 
         if dropOff && !wasDropOff {
@@ -370,6 +482,10 @@ final class CaneController: ObservableObject {
         state.warning = warning && feel.contact == .none
         state.headAlert = head
         state.cane = feel
+        state.pan = currentPan
+        state.closeness = PadProximity.caneCloseness(hitDistance: sample.hitDistance,
+                                                     expectedDistance: sample.expectedDistance,
+                                                     range: mapper.range, contact: feel.contact)
         // In drop-off scan mode, a confirmed kerb still uses the cane fall-and-thud language,
         // which the mapper already produces from the tip sample. The classic double buzz is not used.
         haptics.update(state)

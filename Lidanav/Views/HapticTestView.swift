@@ -3,7 +3,8 @@ import SwiftUI
 /// Plays each Lidanav sensation on its own, and speaks its name, so you can learn the feel without walking.
 struct HapticTestView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var haptics = HapticController()
+    @EnvironmentObject private var controller: CaneController
+    @State private var haptics: HapticRouter?
     @State private var speech = SpeechController()
     @State private var status = "Choose a sensation"
     @State private var started = false
@@ -42,7 +43,7 @@ struct HapticTestView: View {
                 } header: {
                     Text("Sensations")
                 } footer: {
-                    Text("These play on this phone. They have not been compared with a real cane on this build, so use them to learn the language, then try them while scanning.")
+                    Text("These play on the output chosen in Settings: the iPhone, the DualSense, or both. They have not been compared with a real cane on this build, so use them to learn the language, then try them while scanning.")
                 }
             }
             .navigationTitle("Haptic test")
@@ -52,19 +53,21 @@ struct HapticTestView: View {
                 }
             }
             .onAppear { startEngine() }
-            .onDisappear { haptics.stop() }
+            .onDisappear { haptics?.stop() }
         }
     }
 
     private func startEngine() {
         guard !started else { return }
-        guard HapticController.isSupported else {
+        let router = controller.makeTestRouter()
+        haptics = router
+        guard HapticController.isSupported || controller.currentRoute.controller else {
             errorText = "This device cannot play Core Haptics patterns."
             status = "Haptics are not available"
             return
         }
         do {
-            try haptics.start(tones: false)
+            try router.start(tones: false)
             started = true
             status = "Choose a sensation"
         } catch {
@@ -76,6 +79,6 @@ struct HapticTestView: View {
     private func play(_ demo: HapticDemo) {
         status = demo.spokenName
         speech.announce(demo.spokenName)
-        haptics.playDemo(demo)
+        haptics?.playDemo(demo)
     }
 }

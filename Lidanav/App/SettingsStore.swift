@@ -46,7 +46,20 @@ final class SettingsStore: ObservableObject {
     /// Run the calibration phase every time scanning starts, not just the first time.
     @Published var calibrateEachStart: Bool { didSet { defaults.set(calibrateEachStart, forKey: Keys.calibrateEachStart) } }
 
+    /// Where the haptics play: the iPhone, a connected DualSense, or both.
+    @Published var hapticOutput: HapticOutputChoice { didSet { defaults.set(hapticOutput.rawValue, forKey: Keys.output) } }
+    /// DualSense intensity, 0.2...1.5.
+    @Published var padIntensity: Double { didSet { defaults.set(padIntensity, forKey: Keys.padIntensity) } }
+    /// Adaptive triggers: R2 gets stiffer as an obstacle gets closer, and buzzes at drop-offs.
+    @Published var padTriggers: Bool { didSet { defaults.set(padTriggers, forKey: Keys.padTriggers) } }
+    /// Left and right handles show which side the cane is on.
+    @Published var padDirectional: Bool { didSet { defaults.set(padDirectional, forKey: Keys.padDirectional) } }
+    /// The light bar changes colour with distance.
+    @Published var padLightBar: Bool { didSet { defaults.set(padLightBar, forKey: Keys.padLight) } }
+
     enum Keys {
+        static let output = "hapticOutput", padIntensity = "padIntensity", padTriggers = "padTriggers"
+        static let padDirectional = "padDirectional", padLight = "padLightBar"
         static let mode = "mode", range = "range", cone = "coneDegrees", strength = "hapticStrength"
         static let head = "headHeight", speech = "speech", speechInterval = "speechInterval"
         static let tones = "tones", confidence = "confidence"
@@ -65,7 +78,9 @@ final class SettingsStore: ObservableObject {
             Keys.caneLength: Double(CaneCalibration.defaultLength),
             Keys.pointingAngle: CaneCalibration.defaultAngle,
             Keys.matchTilt: true, Keys.sensitivity: 0.6, Keys.texture: 0.8,
-            Keys.calibrateEachStart: false
+            Keys.calibrateEachStart: false,
+            Keys.output: HapticOutputChoice.dualSense.rawValue, Keys.padIntensity: 1.0,
+            Keys.padTriggers: true, Keys.padDirectional: true, Keys.padLight: true
         ])
         mode = ScanMode(rawValue: defaults.string(forKey: Keys.mode) ?? "") ?? .cane
         range = min(5, max(0.5, defaults.double(forKey: Keys.range)))
@@ -93,6 +108,12 @@ final class SettingsStore: ObservableObject {
             floorCalibration = nil
         }
         calibrateEachStart = defaults.bool(forKey: Keys.calibrateEachStart)
+        hapticOutput = HapticOutputChoice(rawValue: defaults.string(forKey: Keys.output) ?? "") ?? .dualSense
+        padIntensity = min(Double(PadPlanner.intensityRange.upperBound),
+                           max(Double(PadPlanner.intensityRange.lowerBound), defaults.double(forKey: Keys.padIntensity)))
+        padTriggers = defaults.bool(forKey: Keys.padTriggers)
+        padDirectional = defaults.bool(forKey: Keys.padDirectional)
+        padLightBar = defaults.bool(forKey: Keys.padLight)
     }
 
     /// Spoken summary for Settings and VoiceOver.

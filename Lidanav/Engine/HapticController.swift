@@ -75,6 +75,10 @@ final class HapticController {
         var headAlert = false
         var warning = false
         var cane = CaneHapticState.idle
+        /// Where the cane is in its sweep, -1 (left) ... 1 (right). Only the DualSense uses it, for direction.
+        var pan: Float = 0
+        /// 0 (nothing in range) ... 1 (against it). Only the DualSense uses it, for the triggers and light bar.
+        var closeness: Float = 0
     }
 
     static var isSupported: Bool { CHHapticEngine.capabilitiesForHardware().supportsHaptics }
