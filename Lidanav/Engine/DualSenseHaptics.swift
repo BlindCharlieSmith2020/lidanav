@@ -186,12 +186,16 @@ final class DualSenseHaptics {
     private func engineStopped(_ slot: Slot, reason: CHHapticEngine.StoppedReason) {
         rumbleOn[slot] = false
         guard running else { return }
-        switch reason {
-        case .gameControllerDisconnected, .engineDestroyed:
-            return   // the controller is gone; the connect and disconnect notifications handle the rest
-        default:
-            restart(slot)
-        }
+        // The controller disconnecting also stops its engines. The disconnect notification handles that,
+        // so there's nothing to restart if it's no longer connected.
+        guard isStillConnected else { return }
+        if reason == .engineDestroyed { return }
+        restart(slot)
+    }
+
+    private var isStillConnected: Bool {
+        guard let controller else { return false }
+        return GCController.controllers().contains { $0 === controller }
     }
 
     private func engineReset(_ slot: Slot) {
@@ -211,6 +215,7 @@ final class DualSenseHaptics {
             restartFailures = 0
         } catch {
             restartFailures += 1
+            if !isStillConnected { return }
             if restartFailures >= 3 {
                 running = false
                 let report = onFailure
