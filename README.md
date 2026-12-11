@@ -2,7 +2,7 @@
 
 Lidanav turns the LiDAR Scanner on an iPhone Pro into vibrations, like the tip of a mobility cane.
 
-Version 1.5 extends the cane-tip surface feel with cobblestones and ridged entrance matting. Cobblestones use a firm, irregular stone rumble with separated impacts; ridged matting uses a softer bed with close directional ridge clicks and a low along-ridge buzz. The same cues are available on the iPhone and DualSense, and obstacle, step, drop-off and head-height warnings remain higher priority. Version 1.4 added cane-tip surface feel: ridges and thresholds, the direction of decking planks, and textures such as carpet, tiles and gravel. Version 1.3 added PlayStation 5 DualSense controller haptics: the cane feel can come through the controller, with left and right handles for direction and adaptive triggers. Version 1.2 added a spoken calibration phase. Version 1.1 added a full haptic cane. The virtual tip, about 1.2 metres ahead (you can set this to your own cane length), slides on the ground, clacks when it hits something, falls off a kerb with a thud, and bumps up a step. You can also switch back to Classic, which is the original 1.0 tap rhythm: the closer something is, the faster and stronger the taps.
+Version 1.5 extends the cane-tip surface feel with learnable mobility cues for cobblestones, ridged entrance matting, rubber flooring, sand, snow, bark or wood chips, metal grating, netting or mesh, and tactile paving, alongside rugs, carpet, tiles, gravel and planks. Cobblestones use a firm, irregular stone rumble with separated impacts; ridged matting uses a softer bed with close directional ridge clicks and a low along-ridge buzz; metal grating and tactile paving use deliberate crisp crossings; sand, snow, bark and rubber use different softer drag and impact patterns. The same cues are available on the iPhone and DualSense, and obstacle, step, drop-off and head-height warnings remain higher priority. Version 1.4 added cane-tip surface feel: ridges and thresholds, the direction of decking planks, and textures such as carpet, tiles and gravel. Version 1.3 added PlayStation 5 DualSense controller haptics: the cane feel can come through the controller, with left and right handles for direction and adaptive triggers. Version 1.2 added a spoken calibration phase. Version 1.1 added a full haptic cane. The virtual tip, about 1.2 metres ahead (you can set this to your own cane length), slides on the ground, clacks when it hits something, falls off a kerb with a thud, and bumps up a step. You can also switch back to Classic, which is the original 1.0 tap rhythm: the closer something is, the faster and stronger the taps.
 
 Lidanav is an experimental aid. Use it alongside your cane or guide dog, never instead of them.
 
@@ -61,11 +61,12 @@ The virtual tip, one cane length ahead (Settings, Cane length, tip distance, 0.9
 - Textures: smooth hard floors glide lightly; carpet and rugs are a soft, dull, fuzzy rumble; gritty concrete and asphalt crackle finely; grass and gravel are soft and uneven with sparse bumps.
 - Cobblestones: a firmer, irregular stone rumble with separated rounded impacts, distinct from fine gravel.
 - Ridged matting: a soft rubbery rumble, with close clicks across the ribs and a low continuous buzz when moving along them.
+- Real-world surface families: rubber is a quiet resilient pulse; sand is dense fine granular drag; snow is muffled and yielding; bark is soft with irregular woody knocks; metal grating is firm and crisp; netting is a compliant crossed-strand buzz; tactile paving is an even raised-stud rhythm.
 - On the DualSense the ticks and clicks come through the handle on the side of your sweep.
 
 Settings, Surface feel: Surface textures, Ridges and thresholds, Ridge sensitivity, Plank and grout rhythm, Use the camera image too, and Speak surface names (off by default). Texture strength under Cane feel sets how strong all of these are.
 
-Texture preview: Settings, Test haptic sensations and texture preview. Every surface pattern, including cobblestones and ridged matting, is listed there with its name and a description. Double-tap one to feel about two seconds of a sweep.
+Texture preview: Settings, Test haptic sensations and texture preview. Every surface pattern, including cobblestones, ridged matting, rubber, sand, snow, bark, metal grating, netting and tactile paving, is listed there with its name and a description. Double-tap one to feel about two seconds of a sweep.
 
 ### How accurate it is
 
@@ -73,6 +74,7 @@ Texture preview: Settings, Test haptic sensations and texture preview. Every sur
 - Plank gaps and grout lines are too fine for LiDAR. Lidanav finds them as evenly spaced lines in the camera image. Shadows, painted lines, stripy rugs and poor light can fool it, and it can miss planks in the dark. Planks wider than about 20 centimetres or tiles larger than about 20 centimetres may not be found.
 - Carpet versus smooth floor comes from fine detail in the camera image plus LiDAR roughness. It is approximate.
 - ARKit's mesh only says "floor", "wall", "seat" and so on, not the material. Lidanav uses it only to avoid naming a floor surface on furniture.
+- Material names are haptic learning cues, not guaranteed material identification: LiDAR and camera texture can confuse visually similar surfaces. Safety warnings always take precedence.
 - Nothing from the camera is recorded or sent anywhere. Everything runs on the phone.
 - Surface feel is an addition to your cane, never a replacement.
 

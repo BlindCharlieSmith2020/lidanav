@@ -45,6 +45,28 @@ public struct SurfaceFeelProfile: Equatable, Sendable {
         case .ridgedMatting:
             // Softer rubber mat: dull bed, with the ridge rhythm supplied by GrainFeel.
             return SurfaceFeelProfile(intensity: 0.25, sharpness: 0.16, tickInterval: 0.10, tickIntensity: 0.24, irregularity: 0.28, pad: .carpet)
+        case .rubber:
+            // Resilient safety flooring: quieter and rounder than hard paving, with a regular
+            // low-amplitude pulse that can be learned as a distinct “give” under the tip.
+            return SurfaceFeelProfile(intensity: 0.21, sharpness: 0.10, tickInterval: 0.16, tickIntensity: 0.18, irregularity: 0.12, pad: .carpet)
+        case .sand:
+            // Fine granular drag: dense, soft grit without the separated stone impacts of gravel.
+            return SurfaceFeelProfile(intensity: 0.27, sharpness: 0.34, tickInterval: 0.032, tickIntensity: 0.20, irregularity: 0.45, pad: .gravel)
+        case .snow:
+            // Muffled, yielding contact with very little edge or grain.
+            return SurfaceFeelProfile(intensity: 0.16, sharpness: 0.03, tickInterval: 0.22, tickIntensity: 0.10, irregularity: 0.35, pad: .carpet)
+        case .bark:
+            // Wood chips are soft-bodied but have intermittent, asymmetric knocks.
+            return SurfaceFeelProfile(intensity: 0.30, sharpness: 0.22, tickInterval: 0.14, tickIntensity: 0.40, irregularity: 0.88, pad: .grass)
+        case .metalGrating:
+            // Firm, high-contrast bars: crisp crossings and a light body between them.
+            return SurfaceFeelProfile(intensity: 0.18, sharpness: 0.76, tickInterval: 0.075, tickIntensity: 0.42, irregularity: 0.08, pad: .smooth)
+        case .netting:
+            // Flexible crossed strands: a compliant buzz with less impact than metal grating.
+            return SurfaceFeelProfile(intensity: 0.20, sharpness: 0.22, tickInterval: 0.12, tickIntensity: 0.23, irregularity: 0.22, pad: .carpet)
+        case .tactilePaving:
+            // Deliberate, evenly spaced raised cues: crisp but not as hard as a metal bar.
+            return SurfaceFeelProfile(intensity: 0.23, sharpness: 0.66, tickInterval: 0.10, tickIntensity: 0.38, irregularity: 0.05, pad: .smooth)
         }
     }
 
@@ -84,7 +106,7 @@ public enum TexturePulses {
 
 /// The texture preview: each one plays about 2.4 seconds of a sweep, so you can learn the feel.
 public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
-    case smooth, carpet, gritty, rough, cobbles, ridgedMatting, tiles, planksAcross, planksAlong, ridgeUp, ridgeDown, surfaceEdge
+    case smooth, carpet, gritty, rough, cobbles, ridgedMatting, rubber, sand, snow, bark, metalGrating, netting, tactilePaving, tiles, planksAcross, planksAlong, ridgeUp, ridgeDown, surfaceEdge
 
     public var id: String { rawValue }
 
@@ -96,6 +118,13 @@ public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
         case .rough: return "Rough, grass or gravel"
         case .cobbles: return "Cobblestones"
         case .ridgedMatting: return "Ridged matting"
+        case .rubber: return "Rubber flooring"
+        case .sand: return "Sand or fine dirt"
+        case .snow: return "Snow or frost"
+        case .bark: return "Bark or wood chips"
+        case .metalGrating: return "Metal grating"
+        case .netting: return "Netting or mesh"
+        case .tactilePaving: return "Tactile paving"
         case .tiles: return "Tiles or pavers, grout lines"
         case .planksAcross: return "Planks, sweeping across them"
         case .planksAlong: return "Planks, sweeping along them"
@@ -113,6 +142,13 @@ public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
         case .rough: return "A soft, uneven rumble with sparse bumps."
         case .cobbles: return "A firm, uneven stone rumble with separated rounded impacts."
         case .ridgedMatting: return "A soft rubbery bed with close ridge clicks across it and a low buzz along it."
+        case .rubber: return "A quiet, resilient floor with a regular soft pulse and little sharpness."
+        case .sand: return "A dense, soft granular drag with fine irregular grit."
+        case .snow: return "A muffled, yielding feel with almost no sharp clicks."
+        case .bark: return "A soft woody bed with sparse, irregular knocks from chips."
+        case .metalGrating: return "A firm crisp bar-crossing rhythm with even metal-like clicks."
+        case .netting: return "A compliant crossed-strand buzz with softer, wider-spaced clicks."
+        case .tactilePaving: return "Even, deliberate crisp pulses from raised tactile studs or bars."
         case .tiles: return "A smooth glide with a click at each grout line, both ways."
         case .planksAcross: return "Rhythmic clicks, one per plank gap. Faster when you sweep faster or the planks are narrower."
         case .planksAlong: return "A smooth, continuous buzz, with no clicks."
@@ -177,6 +213,19 @@ public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
         case .ridgedMatting:
             rumble(.ridgedMatting)
             grooves(rateAtPeak: 12, sharpness: 0.82)
+        case .rubber: rumble(.rubber)
+        case .sand: rumble(.sand)
+        case .snow: rumble(.snow)
+        case .bark: rumble(.bark)
+        case .metalGrating:
+            rumble(.metalGrating)
+            grooves(rateAtPeak: 13, sharpness: 0.95)
+        case .netting:
+            rumble(.netting)
+            grooves(rateAtPeak: 7, sharpness: 0.58)
+        case .tactilePaving:
+            rumble(.tactilePaving)
+            grooves(rateAtPeak: 10, sharpness: 0.86)
         case .tiles: rumble(.grid); grooves(rateAtPeak: 5, sharpness: 0.7)
         case .planksAcross: rumble(.planks); grooves(rateAtPeak: 9, sharpness: 0.9)
         case .planksAlong: rumble(.planks, buzz: 0.8)

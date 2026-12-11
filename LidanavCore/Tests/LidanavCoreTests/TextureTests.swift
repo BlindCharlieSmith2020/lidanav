@@ -86,6 +86,29 @@ final class TextureTests: XCTestCase {
         XCTAssertEqual(kind, .ridgedMatting)
     }
 
+    func testClassifiesRealWorldSurfaceFamilies() {
+        XCTAssertEqual(SurfaceClassifier.classify(roughness: 0.20, fineTexture: 0.30,
+                                                  grain: GrainEstimate(acrossDegrees: 0, period: 0.10, score: 0.6, contrast: 0.05),
+                                                  meshClassification: 2), .rubber)
+        XCTAssertEqual(SurfaceClassifier.classify(roughness: 0.50, fineTexture: 0.62,
+                                                  grain: nil, meshClassification: 2), .sand)
+        XCTAssertEqual(SurfaceClassifier.classify(roughness: 0.10, fineTexture: 0.25,
+                                                  grain: nil, meshClassification: 2), .snow)
+        XCTAssertEqual(SurfaceClassifier.classify(roughness: 0.52, fineTexture: 0.45,
+                                                  grain: nil, meshClassification: 2), .bark)
+        XCTAssertEqual(SurfaceClassifier.classify(roughness: 0.18, fineTexture: nil,
+                                                  grain: GrainEstimate(acrossDegrees: 0, period: 0.07, score: 0.7, contrast: 0.14,
+                                                                       secondaryAcrossDegrees: 90, secondaryScore: 0.7),
+                                                  meshClassification: 2), .metalGrating)
+        XCTAssertEqual(SurfaceClassifier.classify(roughness: 0.20, fineTexture: nil,
+                                                  grain: GrainEstimate(acrossDegrees: 0, period: 0.18, score: 0.6, contrast: 0.08,
+                                                                       secondaryAcrossDegrees: 90, secondaryScore: 0.5),
+                                                  meshClassification: 2), .netting)
+        XCTAssertEqual(SurfaceClassifier.classify(roughness: 0.28, fineTexture: nil,
+                                                  grain: GrainEstimate(acrossDegrees: 0, period: 0.035, score: 0.6, contrast: 0.10),
+                                                  meshClassification: 2), .tactilePaving)
+    }
+
     func testNoLinesInNoise() {
         var pts: [FloorPoint] = []
         for k in 0..<1000 {
@@ -339,5 +362,7 @@ final class TextureTests: XCTestCase {
         XCTAssertEqual(along, 0)
         XCTAssertGreaterThan(TexturePreview.cobbles.pulses(scale: 1).filter { $0.kind == .transient }.count, 5)
         XCTAssertGreaterThan(TexturePreview.ridgedMatting.pulses(scale: 1).filter { $0.kind == .transient }.count, 5)
+        XCTAssertGreaterThan(TexturePreview.metalGrating.pulses(scale: 1).filter { $0.kind == .transient }.count, 5)
+        XCTAssertGreaterThan(TexturePreview.tactilePaving.pulses(scale: 1).filter { $0.kind == .transient }.count, 5)
     }
 }

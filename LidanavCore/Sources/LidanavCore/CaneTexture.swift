@@ -84,6 +84,20 @@ public enum SurfaceKind: String, CaseIterable, Codable, Sendable, Equatable, Ide
     case cobbles
     /// A ribbed entrance or tactile mat: soft bed with close, directional ridges.
     case ridgedMatting
+    /// Flexible rubber flooring or playground surfacing.
+    case rubber
+    /// Loose, fine granular ground such as sand or fine dirt.
+    case sand
+    /// Soft, low-contrast ground such as packed snow or frost.
+    case snow
+    /// Irregular woody fragments: bark chips, mulch or wood chips.
+    case bark
+    /// Open metal bars or drainage grating.
+    case metalGrating
+    /// Open, flexible crossed strands such as safety netting or mesh flooring.
+    case netting
+    /// Regular raised guidance or warning studs used in tactile paving.
+    case tactilePaving
 
     public var id: String { rawValue }
 
@@ -98,6 +112,13 @@ public enum SurfaceKind: String, CaseIterable, Codable, Sendable, Equatable, Ide
         case .grid: return "Tiles or pavers"
         case .cobbles: return "Cobblestones"
         case .ridgedMatting: return "Ridged matting"
+        case .rubber: return "Rubber flooring"
+        case .sand: return "Sand or fine dirt"
+        case .snow: return "Snow or frost"
+        case .bark: return "Bark or wood chips"
+        case .metalGrating: return "Metal grating"
+        case .netting: return "Netting or mesh"
+        case .tactilePaving: return "Tactile paving"
         }
     }
 }
@@ -205,15 +226,35 @@ public enum SurfaceClassifier {
             if g.secondaryAcrossDegrees != nil, g.period >= 0.05 {
                 // A two-way pattern with more depth/image contrast or roughness is more
                 // likely to be block joints than a flat tile grid.
-                if roughness >= 0.32 || g.contrast >= 0.12 { return .cobbles }
+                if roughness >= 0.32 || (g.contrast >= 0.12 && g.period >= 0.09) { return .cobbles }
+                // Large, open crossed strands have a softer, less contrasty signature than
+                // stone or tile. This is intentionally a tentative name: netting should not
+                // override obstacle, step or drop-off warnings.
+                if g.period >= 0.16 && roughness < 0.28 && g.contrast < 0.12 { return .netting }
+                // Fine, high-contrast crossed bars are more likely drainage or metal grating.
+                if g.period < 0.09 && g.contrast >= 0.10 && roughness < 0.32 { return .metalGrating }
                 return .grid
+            }
+            // Regular raised dots or short bars: a tactile warning/guidance surface.
+            if g.period >= 0.025, g.period < 0.05, roughness >= 0.22, g.contrast >= 0.07 {
+                return .tactilePaving
             }
             if g.period >= 0.035, g.period < 0.075,
                roughness >= 0.18 || g.contrast >= 0.06 {
                 return .ridgedMatting
             }
+            // Narrow, low contrast parallel ribs are commonly rubber safety surfacing.
+            if g.period >= 0.075, g.period < 0.12, roughness < 0.24, g.contrast < 0.09 {
+                return .rubber
+            }
             if g.period >= 0.05, g.period <= 0.30 { return .planks }
         }
+        // These names are useful mobility cues, but remain conservative and only fire where
+        // the feature ranges are well separated from the existing generic rough classes.
+        if roughness >= 0.42, let ft = fineTexture, ft >= 0.55 { return .sand }
+        if roughness < 0.16, let ft = fineTexture, ft >= 0.18, ft < 0.38 { return .snow }
+        if roughness >= 0.48, let ft = fineTexture, ft >= 0.35, ft < 0.58 { return .bark }
+        if roughness >= 0.12, roughness < 0.28, let ft = fineTexture, ft >= 0.22, ft < 0.45 { return .rubber }
         if roughness >= 0.6 { return .rough }
         if roughness >= 0.3 { return .gritty }
         if let ft = fineTexture, ft >= 0.45 { return .carpet }
