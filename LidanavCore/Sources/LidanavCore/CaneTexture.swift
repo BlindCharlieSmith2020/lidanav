@@ -80,6 +80,10 @@ public enum SurfaceKind: String, CaseIterable, Codable, Sendable, Equatable, Ide
     case planks
     /// Two sets of lines at right angles: tiles with grout, pavers, brick.
     case grid
+    /// Irregular stone blocks: a harder, uneven grid with rounded impacts.
+    case cobbles
+    /// A ribbed entrance or tactile mat: soft bed with close, directional ridges.
+    case ridgedMatting
 
     public var id: String { rawValue }
 
@@ -92,6 +96,8 @@ public enum SurfaceKind: String, CaseIterable, Codable, Sendable, Equatable, Ide
         case .rough: return "Rough, like grass or gravel"
         case .planks: return "Planks"
         case .grid: return "Tiles or pavers"
+        case .cobbles: return "Cobblestones"
+        case .ridgedMatting: return "Ridged matting"
         }
     }
 }
@@ -196,7 +202,16 @@ public enum SurfaceClassifier {
         // The mesh says the tip is on furniture, a wall or a door, not the floor: don't name a floor.
         if let c = meshClassification, c != 0, c != 2 { return .unknown }
         if let g = grain {
-            if g.secondaryAcrossDegrees != nil, g.period >= 0.05 { return .grid }
+            if g.secondaryAcrossDegrees != nil, g.period >= 0.05 {
+                // A two-way pattern with more depth/image contrast or roughness is more
+                // likely to be block joints than a flat tile grid.
+                if roughness >= 0.32 || g.contrast >= 0.12 { return .cobbles }
+                return .grid
+            }
+            if g.period >= 0.035, g.period < 0.075,
+               roughness >= 0.18 || g.contrast >= 0.06 {
+                return .ridgedMatting
+            }
             if g.period >= 0.05, g.period <= 0.30 { return .planks }
         }
         if roughness >= 0.6 { return .rough }

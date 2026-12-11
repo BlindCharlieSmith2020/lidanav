@@ -67,6 +67,25 @@ final class TextureTests: XCTestCase {
         XCTAssertNotNil(g?.secondaryAcrossDegrees)
     }
 
+    func testClassifiesCoarseRoughGridAsCobbles() {
+        let kind = SurfaceClassifier.classify(
+            roughness: 0.42,
+            fineTexture: nil,
+            grain: GrainEstimate(acrossDegrees: 25, period: 0.14, score: 0.65, contrast: 0.15,
+                                 secondaryAcrossDegrees: 115, secondaryScore: 0.6),
+            meshClassification: 2)
+        XCTAssertEqual(kind, .cobbles)
+    }
+
+    func testClassifiesCloseRoughRibsAsRidgedMatting() {
+        let kind = SurfaceClassifier.classify(
+            roughness: 0.24,
+            fineTexture: 0.5,
+            grain: GrainEstimate(acrossDegrees: 90, period: 0.055, score: 0.6, contrast: 0.08),
+            meshClassification: 2)
+        XCTAssertEqual(kind, .ridgedMatting)
+    }
+
     func testNoLinesInNoise() {
         var pts: [FloorPoint] = []
         for k in 0..<1000 {
@@ -243,6 +262,14 @@ final class TextureTests: XCTestCase {
         XCTAssertGreaterThan(ci, si)
     }
 
+    func testCobblesAreSharperAndMoreIrregularThanRidgedMatting() {
+        let cobbles = SurfaceFeelProfile.profile(for: .cobbles)
+        let mat = SurfaceFeelProfile.profile(for: .ridgedMatting)
+        XCTAssertGreaterThan(cobbles.sharpness, mat.sharpness)
+        XCTAssertGreaterThan(cobbles.tickIntensity, mat.tickIntensity)
+        XCTAssertGreaterThan(cobbles.irregularity, mat.irregularity)
+    }
+
     // MARK: Patch sampling
 
     func floorGrid(noise: Float) -> DepthGrid {
@@ -310,5 +337,7 @@ final class TextureTests: XCTestCase {
         let along = TexturePreview.planksAlong.pulses(scale: 1).filter { $0.kind == .transient }.count
         XCTAssertGreaterThan(across, 6)
         XCTAssertEqual(along, 0)
+        XCTAssertGreaterThan(TexturePreview.cobbles.pulses(scale: 1).filter { $0.kind == .transient }.count, 5)
+        XCTAssertGreaterThan(TexturePreview.ridgedMatting.pulses(scale: 1).filter { $0.kind == .transient }.count, 5)
     }
 }

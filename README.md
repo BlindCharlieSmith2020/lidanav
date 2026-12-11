@@ -2,7 +2,7 @@
 
 Lidanav turns the LiDAR Scanner on an iPhone Pro into vibrations, like the tip of a mobility cane.
 
-Version 1.4 adds cane-tip surface feel: ridges and thresholds, the direction of decking planks, and textures such as carpet, tiles and gravel, on the iPhone and the DualSense. See "Surface feel (new in 1.4)". Version 1.3 added PlayStation 5 DualSense controller haptics: the cane feel can come through the controller, with left and right handles for direction and adaptive triggers. Version 1.2 added a spoken calibration phase. Version 1.1 added a full haptic cane. The virtual tip, about 1.2 metres ahead (you can set this to your own cane length), slides on the ground, clacks when it hits something, falls off a kerb with a thud, and bumps up a step. You can also switch back to Classic, which is the original 1.0 tap rhythm: the closer something is, the faster and stronger the taps.
+Version 1.5 extends the cane-tip surface feel with cobblestones and ridged entrance matting. Cobblestones use a firm, irregular stone rumble with separated impacts; ridged matting uses a softer bed with close directional ridge clicks and a low along-ridge buzz. The same cues are available on the iPhone and DualSense, and obstacle, step, drop-off and head-height warnings remain higher priority. Version 1.4 added cane-tip surface feel: ridges and thresholds, the direction of decking planks, and textures such as carpet, tiles and gravel. Version 1.3 added PlayStation 5 DualSense controller haptics: the cane feel can come through the controller, with left and right handles for direction and adaptive triggers. Version 1.2 added a spoken calibration phase. Version 1.1 added a full haptic cane. The virtual tip, about 1.2 metres ahead (you can set this to your own cane length), slides on the ground, clacks when it hits something, falls off a kerb with a thud, and bumps up a step. You can also switch back to Classic, which is the original 1.0 tap rhythm: the closer something is, the faster and stronger the taps.
 
 Lidanav is an experimental aid. Use it alongside your cane or guide dog, never instead of them.
 
@@ -59,11 +59,13 @@ The virtual tip, one cane length ahead (Settings, Cane length, tip distance, 0.9
 - Planks and decking: when you sweep across the planks you feel a click for each gap, faster when you sweep faster or the planks are narrower. When you sweep along the planks you feel a smooth continuous buzz instead. Walking forward over planks that run left to right also clicks. The plank direction is fixed to the room, so it stays right while you sweep.
 - Tiles and pavers: a smooth, hard glide with a click at each grout line, both ways.
 - Textures: smooth hard floors glide lightly; carpet and rugs are a soft, dull, fuzzy rumble; gritty concrete and asphalt crackle finely; grass and gravel are soft and uneven with sparse bumps.
+- Cobblestones: a firmer, irregular stone rumble with separated rounded impacts, distinct from fine gravel.
+- Ridged matting: a soft rubbery rumble, with close clicks across the ribs and a low continuous buzz when moving along them.
 - On the DualSense the ticks and clicks come through the handle on the side of your sweep.
 
 Settings, Surface feel: Surface textures, Ridges and thresholds, Ridge sensitivity, Plank and grout rhythm, Use the camera image too, and Speak surface names (off by default). Texture strength under Cane feel sets how strong all of these are.
 
-Texture preview: Settings, Test haptic sensations and texture preview. Every surface pattern is listed there with its name and a description. Double-tap one to feel about two seconds of a sweep.
+Texture preview: Settings, Test haptic sensations and texture preview. Every surface pattern, including cobblestones and ridged matting, is listed there with its name and a description. Double-tap one to feel about two seconds of a sweep.
 
 ### How accurate it is
 
@@ -233,11 +235,11 @@ LiDAR scanning uses a lot of power. Lidanav uses the lowest camera resolution. I
 - `Lidanav/` is the iOS app, in SwiftUI. It uses ARKit for depth and the scene mesh, Core Haptics for vibration (including continuous events with dynamic parameter curves), and AVSpeechSynthesizer for speech.
 - `LidanavCore/` is a Swift package with all the pure logic: depth sampling with confidence filtering, field-of-view maths, the virtual cane tip, surface roughness, cane-feel mapping, drop-off detection, head-height detection, speech throttling and power policy. It has no Apple-only dependencies, so its tests run on Linux or macOS: `cd LidanavCore && swift test`.
 - The DualSense code uses only Apple's GameController framework (`GCDualSenseGamepad`, `GCDeviceHaptics`, `GCDualSenseAdaptiveTrigger`, `GCDeviceLight`, `GCDeviceBattery`) and Core Haptics. There is no Sony SDK. All the choices (output routing and fallback, which handle plays what, trigger effects, light colour, spoken messages) are in LidanavCore (`HapticRouting`, `PadHapticPlanner`, `PadTriggers`, `SweepTracker`) and are unit-tested without hardware. `Lidanav/Engine/DualSenseHaptics.swift` only plays what they return. See DUALSENSE-NOTES.md.
-- 1.4 surface logic is all in LidanavCore: `FloorSurface` (floor patch around the tip, roughness, and a phase-folding search for evenly spaced lines), `CaneTexture` (world-fixed plank direction, ridge detector, click rhythm, priority) and `SurfaceLibrary` (feel per surface and the preview scripts). The app only samples ARKit depth, the camera's luminance plane and the mesh classification, and plays what the core returns.
+- 1.5 surface logic is all in LidanavCore: `FloorSurface` (floor patch around the tip, roughness, and a phase-folding search for evenly spaced lines), `CaneTexture` (world-fixed plank direction, cobble/ridged-mat classification, ridge detector, click rhythm, priority) and `SurfaceLibrary` (feel per surface and the preview scripts). The app only samples ARKit depth, the camera's luminance plane and the mesh classification, and plays what the core returns.
 - `project.yml` is the XcodeGen spec. Run `xcodegen generate` to make `Lidanav.xcodeproj`.
 - `.github/workflows/build-ipa.yml` and `codemagic.yaml` build an unsigned `Lidanav.ipa` in the cloud.
 
-Bundle ID: `nz.charlie.lidanav`. Version 1.4, build 6.
+Bundle ID: `nz.charlie.lidanav`. Version 1.5, build 7.
 
 ## Licence
 

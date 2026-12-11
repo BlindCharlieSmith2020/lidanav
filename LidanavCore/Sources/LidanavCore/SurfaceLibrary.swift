@@ -39,6 +39,12 @@ public struct SurfaceFeelProfile: Equatable, Sendable {
         case .grid:
             // Hard and smooth between grout lines.
             return SurfaceFeelProfile(intensity: 0.11, sharpness: 0.40, tickInterval: nil, tickIntensity: 0, irregularity: 0, pad: .smooth)
+        case .cobbles:
+            // Rounded stone blocks: a fuller hard rumble with irregular, separated impacts.
+            return SurfaceFeelProfile(intensity: 0.28, sharpness: 0.48, tickInterval: 0.085, tickIntensity: 0.48, irregularity: 0.72, pad: .gravel)
+        case .ridgedMatting:
+            // Softer rubber mat: dull bed, with the ridge rhythm supplied by GrainFeel.
+            return SurfaceFeelProfile(intensity: 0.25, sharpness: 0.16, tickInterval: 0.10, tickIntensity: 0.24, irregularity: 0.28, pad: .carpet)
         }
     }
 
@@ -78,7 +84,7 @@ public enum TexturePulses {
 
 /// The texture preview: each one plays about 2.4 seconds of a sweep, so you can learn the feel.
 public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
-    case smooth, carpet, gritty, rough, tiles, planksAcross, planksAlong, ridgeUp, ridgeDown, surfaceEdge
+    case smooth, carpet, gritty, rough, cobbles, ridgedMatting, tiles, planksAcross, planksAlong, ridgeUp, ridgeDown, surfaceEdge
 
     public var id: String { rawValue }
 
@@ -88,6 +94,8 @@ public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
         case .carpet: return "Carpet or rug"
         case .gritty: return "Gritty, concrete or asphalt"
         case .rough: return "Rough, grass or gravel"
+        case .cobbles: return "Cobblestones"
+        case .ridgedMatting: return "Ridged matting"
         case .tiles: return "Tiles or pavers, grout lines"
         case .planksAcross: return "Planks, sweeping across them"
         case .planksAlong: return "Planks, sweeping along them"
@@ -103,6 +111,8 @@ public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
         case .carpet: return "A soft, dull, fuzzy rumble."
         case .gritty: return "A crisp rumble with fine, dense, uneven grit."
         case .rough: return "A soft, uneven rumble with sparse bumps."
+        case .cobbles: return "A firm, uneven stone rumble with separated rounded impacts."
+        case .ridgedMatting: return "A soft rubbery bed with close ridge clicks across it and a low buzz along it."
         case .tiles: return "A smooth glide with a click at each grout line, both ways."
         case .planksAcross: return "Rhythmic clicks, one per plank gap. Faster when you sweep faster or the planks are narrower."
         case .planksAlong: return "A smooth, continuous buzz, with no clicks."
@@ -163,6 +173,10 @@ public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
         case .carpet: rumble(.carpet)
         case .gritty: rumble(.gritty)
         case .rough: rumble(.rough)
+        case .cobbles: rumble(.cobbles)
+        case .ridgedMatting:
+            rumble(.ridgedMatting)
+            grooves(rateAtPeak: 12, sharpness: 0.82)
         case .tiles: rumble(.grid); grooves(rateAtPeak: 5, sharpness: 0.7)
         case .planksAcross: rumble(.planks); grooves(rateAtPeak: 9, sharpness: 0.9)
         case .planksAlong: rumble(.planks, buzz: 0.8)

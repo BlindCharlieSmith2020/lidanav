@@ -233,12 +233,12 @@ public struct CaneFeelMapper: Sendable {
             }
             if textureOptions.grain, !quiet, let motion,
                let grain = tracker.currentGrain(headingDegrees: motion.headingDegrees),
-               tracker.kind == .planks || tracker.kind == .grid {
+               tracker.kind == .planks || tracker.kind == .grid || tracker.kind == .ridgedMatting {
                 let feel = GrainFeel.compute(grain: grain, motion: motion)
                 let t = calibration.textureStrength * strength
                 texture.grooveRate = feel.clickRate
                 texture.grooveIntensity = min(1, (0.25 + 0.45 * min(1, grain.score * 1.5)) * t)
-                texture.grooveSharpness = tracker.kind == .grid ? 0.7 : 0.9
+                texture.grooveSharpness = tracker.kind == .grid ? 0.7 : (tracker.kind == .ridgedMatting ? 0.82 : 0.9)
                 texture.alongBuzz = feel.alongBuzz
             }
         }
