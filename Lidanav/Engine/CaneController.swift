@@ -42,6 +42,7 @@ final class CaneController: ObservableObject {
     private let calibrationTimeout: TimeInterval = 40
     private var lastDropSpoken: TimeInterval = -100
     private var lastStepSpoken: TimeInterval = -100
+    private var surfaceSpeech = SurfaceNameSpeech()
     private var wasDropOff = false
     private var wasHead = false
     private var wasWarning = false
@@ -377,6 +378,8 @@ final class CaneController: ObservableObject {
         caneMapper.calibration = settings.caneCalibration
         caneMapper.technique = settings.sweepTechnique
         caneMapper.strength = Float(settings.hapticStrength)
+        caneMapper.textureOptions = settings.textureOptions
+        surfaceSpeech.reset()
         wasDropOff = false
         wasHead = false
         wasWarning = false
@@ -401,6 +404,7 @@ final class CaneController: ObservableObject {
         caneMapper.calibration = settings.caneCalibration
         caneMapper.technique = settings.sweepTechnique
         caneMapper.strength = Float(settings.hapticStrength)
+        caneMapper.textureOptions = settings.textureOptions
         let mapper = HapticMapper(range: Float(settings.range), strength: Float(settings.hapticStrength))
 
         let warning = noDepth.update(noDepth: result.noDepth, now: now)
@@ -475,7 +479,13 @@ final class CaneController: ObservableObject {
             expected: settings.caneCalibration.length,
             projection: TipProjection(viewX: 0.5, viewY: 0.5, inFieldOfView: false,
                                       rayDegreesBelowHorizon: frame.tiltDegrees, extraPitchDegrees: 0))
-        let feel = caneMapper.update(sample: sample, yawRateDegreesPerSecond: frame.yawRateDegreesPerSecond, now: now)
+        let cal = settings.caneCalibration
+        let reach = cal.length * Float(cos(cal.usedAngle(cameraTiltDegrees: frame.tiltDegrees) * .pi / 180))
+        let motion = TipMotion.estimate(headingDegrees: frame.headingDegrees,
+                                        yawRateDegreesPerSecond: frame.yawRateDegreesPerSecond, reach: reach,
+                                        walkingLateral: frame.walkingLateral, walkingForward: frame.walkingForward)
+        let feel = caneMapper.update(sample: sample, yawRateDegreesPerSecond: frame.yawRateDegreesPerSecond,
+                                     now: now, motion: motion)
 
         var state = HapticController.State()
         state.style = .cane
@@ -504,6 +514,9 @@ final class CaneController: ObservableObject {
             speech.notice("Head height")
         } else if warning && feel.contact == .none && !wasWarning {
             speech.notice("No depth")
+        } else if settings.speakSurfaces, feel.event == .none, !head, feel.contact == .sliding,
+                  let phrase = surfaceSpeech.phraseIfDue(kind: feel.texture.kind, now: now) {
+            speech.sayDistance(phrase)
         } else if settings.speechEnabled, feel.event == .none, !head, feel.contact == .sliding || feel.contact == .none {
             if let phrase = spoken.phraseIfDue(distance: sample.hitDistance.flatMap { $0 < mapper.range ? $0 : nil }, now: now) {
                 speech.sayDistance(phrase)
@@ -530,7 +543,11 @@ final class CaneController: ObservableObject {
                 case .obstacle:
                     status = "Against an obstacle"
                 case .sliding:
-                    status = feel.roughness >= 0.4 ? "Sliding on a rough surface" : "Sliding on a smooth surface"
+                    if feel.texture.kind != .unknown, settings.surfaceTextures || settings.speakSurfaces {
+                        status = "On: \(feel.texture.kind.spokenName)"
+                    } else {
+                        status = feel.roughness >= 0.4 ? "Sliding on a rough surface" : "Sliding on a smooth surface"
+                    }
                 case .none:
                     if let d = sample.hitDistance, d < mapper.range {
                         status = SpokenDistance.phrase(for: d)

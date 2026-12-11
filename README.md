@@ -2,7 +2,7 @@
 
 Lidanav turns the LiDAR Scanner on an iPhone Pro into vibrations, like the tip of a mobility cane.
 
-Version 1.3 adds PlayStation 5 DualSense controller haptics: the cane feel can come through the controller, with left and right handles for direction and adaptive triggers. Version 1.2 added a spoken calibration phase. Version 1.1 added a full haptic cane. The virtual tip, about 1.2 metres ahead (you can set this to your own cane length), slides on the ground, clacks when it hits something, falls off a kerb with a thud, and bumps up a step. You can also switch back to Classic, which is the original 1.0 tap rhythm: the closer something is, the faster and stronger the taps.
+Version 1.4 adds cane-tip surface feel: ridges and thresholds, the direction of decking planks, and textures such as carpet, tiles and gravel, on the iPhone and the DualSense. See "Surface feel (new in 1.4)". Version 1.3 added PlayStation 5 DualSense controller haptics: the cane feel can come through the controller, with left and right handles for direction and adaptive triggers. Version 1.2 added a spoken calibration phase. Version 1.1 added a full haptic cane. The virtual tip, about 1.2 metres ahead (you can set this to your own cane length), slides on the ground, clacks when it hits something, falls off a kerb with a thud, and bumps up a step. You can also switch back to Classic, which is the original 1.0 tap rhythm: the closer something is, the faster and stronger the taps.
 
 Lidanav is an experimental aid. Use it alongside your cane or guide dog, never instead of them.
 
@@ -50,6 +50,31 @@ The calibration is saved, so next time scanning starts straight away. To calibra
 Settings also has "Calibrate every time I start" (off by default) and "Forget calibration".
 
 Steps and drop-offs are judged against your calibrated floor. The floor Lidanav uses can't drift more than 12 centimetres from it, and a different surface at the start, such as a low platform, can't become "the floor". Fast sweeps or turns don't count, because depth lags behind fast motion. Readings that flicker and disagree with each other don't count either. Very shallow rays don't count, and far tips need a slightly bigger change. If you stand at a kerb edge for a while, it stays marked as a drop-off and isn't announced again. After about 4 seconds it's accepted as the new floor. Obstacles work exactly as before.
+
+## Surface feel (new in 1.4)
+
+The virtual tip, one cane length ahead (Settings, Cane length, tip distance, 0.9 to 1.7 metres), now feels what it slides over, like a real cane tip.
+
+- Ridges and thresholds: a crisp tick then a short low knock when the tip rides up onto something a little higher, such as a door threshold, a mat edge or a lip. A knock then a tick when it comes down off one. A single light tick when the surface changes without a height change, for example carpet to tiles. Bigger changes are still a step up (da-dum) or a drop-off (fall and thud), and those always win.
+- Planks and decking: when you sweep across the planks you feel a click for each gap, faster when you sweep faster or the planks are narrower. When you sweep along the planks you feel a smooth continuous buzz instead. Walking forward over planks that run left to right also clicks. The plank direction is fixed to the room, so it stays right while you sweep.
+- Tiles and pavers: a smooth, hard glide with a click at each grout line, both ways.
+- Textures: smooth hard floors glide lightly; carpet and rugs are a soft, dull, fuzzy rumble; gritty concrete and asphalt crackle finely; grass and gravel are soft and uneven with sparse bumps.
+- On the DualSense the ticks and clicks come through the handle on the side of your sweep.
+
+Settings, Surface feel: Surface textures, Ridges and thresholds, Ridge sensitivity, Plank and grout rhythm, Use the camera image too, and Speak surface names (off by default). Texture strength under Cane feel sets how strong all of these are.
+
+Texture preview: Settings, Test haptic sensations and texture preview. Every surface pattern is listed there with its name and a description. Double-tap one to feel about two seconds of a sweep.
+
+### How accurate it is
+
+- The iPhone LiDAR measures a few hundred points and ARKit fills in a 256 by 192 depth map. At the cane tip one depth pixel covers about a centimetre of floor and the noise is about a centimetre. So Lidanav can notice height ridges of roughly 1.5 to 3 centimetres (depending on Ridge sensitivity), but not a 5 millimetre lip.
+- Plank gaps and grout lines are too fine for LiDAR. Lidanav finds them as evenly spaced lines in the camera image. Shadows, painted lines, stripy rugs and poor light can fool it, and it can miss planks in the dark. Planks wider than about 20 centimetres or tiles larger than about 20 centimetres may not be found.
+- Carpet versus smooth floor comes from fine detail in the camera image plus LiDAR roughness. It is approximate.
+- ARKit's mesh only says "floor", "wall", "seat" and so on, not the material. Lidanav uses it only to avoid naming a floor surface on furniture.
+- Nothing from the camera is recorded or sent anywhere. Everything runs on the phone.
+- Surface feel is an addition to your cane, never a replacement.
+
+Fixed in 1.4: on the DualSense, left and right were swapped while sweeping in 1.3.
 
 ## Using a DualSense (new in 1.3)
 
@@ -208,10 +233,11 @@ LiDAR scanning uses a lot of power. Lidanav uses the lowest camera resolution. I
 - `Lidanav/` is the iOS app, in SwiftUI. It uses ARKit for depth and the scene mesh, Core Haptics for vibration (including continuous events with dynamic parameter curves), and AVSpeechSynthesizer for speech.
 - `LidanavCore/` is a Swift package with all the pure logic: depth sampling with confidence filtering, field-of-view maths, the virtual cane tip, surface roughness, cane-feel mapping, drop-off detection, head-height detection, speech throttling and power policy. It has no Apple-only dependencies, so its tests run on Linux or macOS: `cd LidanavCore && swift test`.
 - The DualSense code uses only Apple's GameController framework (`GCDualSenseGamepad`, `GCDeviceHaptics`, `GCDualSenseAdaptiveTrigger`, `GCDeviceLight`, `GCDeviceBattery`) and Core Haptics. There is no Sony SDK. All the choices (output routing and fallback, which handle plays what, trigger effects, light colour, spoken messages) are in LidanavCore (`HapticRouting`, `PadHapticPlanner`, `PadTriggers`, `SweepTracker`) and are unit-tested without hardware. `Lidanav/Engine/DualSenseHaptics.swift` only plays what they return. See DUALSENSE-NOTES.md.
+- 1.4 surface logic is all in LidanavCore: `FloorSurface` (floor patch around the tip, roughness, and a phase-folding search for evenly spaced lines), `CaneTexture` (world-fixed plank direction, ridge detector, click rhythm, priority) and `SurfaceLibrary` (feel per surface and the preview scripts). The app only samples ARKit depth, the camera's luminance plane and the mesh classification, and plays what the core returns.
 - `project.yml` is the XcodeGen spec. Run `xcodegen generate` to make `Lidanav.xcodeproj`.
 - `.github/workflows/build-ipa.yml` and `codemagic.yaml` build an unsigned `Lidanav.ipa` in the cloud.
 
-Bundle ID: `nz.charlie.lidanav`. Version 1.3, build 5.
+Bundle ID: `nz.charlie.lidanav`. Version 1.4, build 6.
 
 ## Licence
 

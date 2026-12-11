@@ -69,6 +69,8 @@ public struct PadSurfaceLevels: Equatable, Sendable {
 /// The ground under the cane tip, as the controller plays it.
 public enum PadTexture: Equatable, Sendable {
     case smooth, grass, gravel
+    /// Soft pile (1.4): a fast, small, fuzzy flutter.
+    case carpet
 
     /// Roughness is 0 (smooth floor) ... 1 (gravel).
     public static func classify(roughness: Float) -> PadTexture {
@@ -100,6 +102,9 @@ public enum PadTexture: Equatable, Sendable {
         case .gravel:
             let bucket = Int(time * 40)
             return (0.8 + 0.4 * noise(bucket), 0.1 * (noise(bucket &+ 9_999) - 0.5) + 0.06)
+        case .carpet:
+            let bucket = Int(time * 25)
+            return (0.88 + 0.24 * noise(bucket &+ 4_242), -0.04)
         }
     }
 
@@ -109,6 +114,7 @@ public enum PadTexture: Equatable, Sendable {
         case .smooth: return interval
         case .grass: return interval * Double(0.9 + 0.2 * noise(index &+ 17))
         case .gravel: return interval * Double(0.65 + 0.7 * noise(index &+ 31))
+        case .carpet: return interval * Double(0.85 + 0.3 * noise(index &+ 53))
         }
     }
 }
@@ -172,12 +178,15 @@ public struct PadPlanner: Equatable, Sendable {
     // MARK: Steady surface
 
     /// The continuous rumble on each handle.
-    public func surface(_ surface: CaneHapticState.Surface, roughness: Float, pan: Float, time: Double) -> PadSurfaceLevels {
+    public func surface(_ surface: CaneHapticState.Surface, roughness: Float, pan: Float, time: Double,
+                        kind: SurfaceKind = .unknown, alongBuzz: Float = 0) -> PadSurfaceLevels {
         switch surface {
         case .silence, .falling:
             return .off
-        case let .sliding(i, s, _, _):
-            let texture = PadTexture.classify(roughness: roughness)
+        case let .sliding(i0, s0, _, _):
+            let texture = kind == .unknown ? PadTexture.classify(roughness: roughness) : SurfaceFeelProfile.profile(for: kind).pad
+            let i = i0 * (1 + 0.6 * alongBuzz)
+            let s = min(1, s0 + 0.15 * alongBuzz)
             let mod = PadTexture.modulation(texture, time: time)
             let g = gains(pan: pan)
             let base = i * mod.intensity
@@ -212,6 +221,22 @@ public struct PadPlanner: Equatable, Sendable {
         let locality: PadLocality = directional ? (left ? .leftHandle : .rightHandle) : .bothHandles
         let sharp = clamp01(sharpness + (texture == .gravel ? 0.1 : 0))
         return pulse(.transient, locality, tickIntensity * variation * (directional ? gain : 1), sharp)
+    }
+
+    // MARK: Texture (1.4)
+
+    /// A ridge or surface edge under the tip, on the side of the sweep.
+    public func ridge(_ kind: RidgeKind, strength: Float, pan: Float) -> [PadPulse] {
+        TexturePulses.ridge(kind, strength: strength, locality: locality(pan: pan)).map {
+            var p = $0; p.intensity = scaled(p.intensity); p.endIntensity = p.endIntensity.map(scaled); return p
+        }
+    }
+
+    /// One plank gap or grout line, on the side of the sweep.
+    public func groove(intensity: Float, sharpness: Float, pan: Float) -> PadPulse {
+        var p = TexturePulses.groove(intensity: intensity, sharpness: sharpness, locality: locality(pan: pan))
+        p.intensity = scaled(p.intensity)
+        return p
     }
 
     // MARK: One-shot events

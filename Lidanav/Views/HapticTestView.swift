@@ -1,3 +1,4 @@
+import LidanavCore
 import SwiftUI
 
 /// Plays each Lidanav sensation on its own, and speaks its name, so you can learn the feel without walking.
@@ -42,8 +43,28 @@ struct HapticTestView: View {
                     }
                 } header: {
                     Text("Sensations")
+                }
+                Section {
+                    ForEach(TexturePreview.allCases) { preview in
+                        Button {
+                            play(preview)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(preview.spokenName)
+                                    .font(.body.weight(.semibold))
+                                Text(preview.detail)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityLabel(preview.spokenName)
+                        .accessibilityHint(preview.detail + " Double tap to feel about 2 seconds of a sweep. The name is spoken.")
+                        .accessibilityAddTraits(.isButton)
+                    }
+                } header: {
+                    Text("Texture preview")
                 } footer: {
-                    Text("These play on the output chosen in Settings: the iPhone, the DualSense, or both. They have not been compared with a real cane on this build, so use them to learn the language, then try them while scanning.")
+                    Text("These play on the output chosen in Settings: the iPhone, the DualSense, or both. Texture previews use the same patterns as live scanning. They have not been compared with a real cane on this build, so use them to learn the language, then try them while scanning, alongside your cane.")
                 }
             }
             .navigationTitle("Haptic test")
@@ -73,6 +94,17 @@ struct HapticTestView: View {
         } catch {
             errorText = "Vibration could not start: \(error.localizedDescription)"
             status = "Vibration could not start"
+        }
+    }
+
+    private func play(_ preview: TexturePreview) {
+        status = preview.spokenName
+        speech.announce(preview.spokenName)
+        let s = controller.settings
+        // Never silent, even with texture strength turned right down, so you can always learn it.
+        let scale = Float(max(0.3, s.textureStrength * s.hapticStrength))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [haptics] in
+            haptics?.playTexturePreview(preview, scale: scale)
         }
     }
 

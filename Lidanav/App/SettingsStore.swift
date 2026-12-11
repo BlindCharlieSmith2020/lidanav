@@ -57,7 +57,23 @@ final class SettingsStore: ObservableObject {
     /// The light bar changes colour with distance.
     @Published var padLightBar: Bool { didSet { defaults.set(padLightBar, forKey: Keys.padLight) } }
 
+    // 1.4 cane-tip textures.
+    /// The continuous surface feel (carpet, tiles, gravel...).
+    @Published var surfaceTextures: Bool { didSet { defaults.set(surfaceTextures, forKey: Keys.surfaceTextures) } }
+    /// Ticks for ridges, thresholds, lips and edges between surfaces.
+    @Published var ridgesEnabled: Bool { didSet { defaults.set(ridgesEnabled, forKey: Keys.ridges) } }
+    /// Clicks across planks, grout and bars, a smooth buzz along them.
+    @Published var grainEnabled: Bool { didSet { defaults.set(grainEnabled, forKey: Keys.grain) } }
+    /// 0.2...1.
+    @Published var ridgeSensitivity: Double { didSet { defaults.set(ridgeSensitivity, forKey: Keys.ridgeSensitivity) } }
+    /// Use the camera image as well as LiDAR for lines and fine texture.
+    @Published var useCameraImage: Bool { didSet { defaults.set(useCameraImage, forKey: Keys.cameraImage) } }
+    /// Speak the surface name when it changes. Off by default.
+    @Published var speakSurfaces: Bool { didSet { defaults.set(speakSurfaces, forKey: Keys.speakSurfaces) } }
+
     enum Keys {
+        static let surfaceTextures = "surfaceTextures", ridges = "ridges", grain = "grainRhythm"
+        static let ridgeSensitivity = "ridgeSensitivity", cameraImage = "useCameraImage", speakSurfaces = "speakSurfaces"
         static let output = "hapticOutput", padIntensity = "padIntensity", padTriggers = "padTriggers"
         static let padDirectional = "padDirectional", padLight = "padLightBar"
         static let mode = "mode", range = "range", cone = "coneDegrees", strength = "hapticStrength"
@@ -80,7 +96,9 @@ final class SettingsStore: ObservableObject {
             Keys.matchTilt: true, Keys.sensitivity: 0.6, Keys.texture: 0.8,
             Keys.calibrateEachStart: false,
             Keys.output: HapticOutputChoice.dualSense.rawValue, Keys.padIntensity: 1.0,
-            Keys.padTriggers: true, Keys.padDirectional: true, Keys.padLight: true
+            Keys.padTriggers: true, Keys.padDirectional: true, Keys.padLight: true,
+            Keys.surfaceTextures: true, Keys.ridges: true, Keys.grain: true, Keys.ridgeSensitivity: 0.6,
+            Keys.cameraImage: true, Keys.speakSurfaces: false
         ])
         mode = ScanMode(rawValue: defaults.string(forKey: Keys.mode) ?? "") ?? .cane
         range = min(5, max(0.5, defaults.double(forKey: Keys.range)))
@@ -114,6 +132,21 @@ final class SettingsStore: ObservableObject {
         padTriggers = defaults.bool(forKey: Keys.padTriggers)
         padDirectional = defaults.bool(forKey: Keys.padDirectional)
         padLightBar = defaults.bool(forKey: Keys.padLight)
+        surfaceTextures = defaults.bool(forKey: Keys.surfaceTextures)
+        ridgesEnabled = defaults.bool(forKey: Keys.ridges)
+        grainEnabled = defaults.bool(forKey: Keys.grain)
+        ridgeSensitivity = min(1, max(0.2, defaults.double(forKey: Keys.ridgeSensitivity)))
+        useCameraImage = defaults.bool(forKey: Keys.cameraImage)
+        speakSurfaces = defaults.bool(forKey: Keys.speakSurfaces)
+    }
+
+    var textureOptions: CaneTextureOptions {
+        var o = CaneTextureOptions()
+        o.textures = surfaceTextures
+        o.ridges = ridgesEnabled
+        o.grain = grainEnabled
+        o.ridgeSensitivity = Float(ridgeSensitivity)
+        return o
     }
 
     /// Spoken summary for Settings and VoiceOver.
@@ -136,6 +169,8 @@ final class SettingsStore: ObservableObject {
         s.headHeightEnabled = headHeightEnabled
         s.minimumConfidence = DepthConfidence(rawValue: UInt8(confidence)) ?? .medium
         s.cane = caneCalibration
+        s.surfaceAnalysis = hapticStyle == .cane && (surfaceTextures || ridgesEnabled || grainEnabled || speakSurfaces)
+        s.useCameraImage = useCameraImage
         return s
     }
 

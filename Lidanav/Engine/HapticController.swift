@@ -96,6 +96,12 @@ final class HapticController {
     private var lastHead: Double = 0
     private var lastWarning: Double = 0
     private var lastCaneEventSeq: UInt64 = 0
+    // 1.4 texture layer.
+    private var lastRidgeSeq: UInt64 = 0
+    private var groove = GrooveClicker()
+    private var lastTickTime: Double?
+    private var lastPriority: Double = -1_000
+    private var textureTickIndex = 0
 
     private let dropOffRepeat = 0.8
     private let classicHeadRepeat = 0.6
@@ -127,6 +133,9 @@ final class HapticController {
             scheduler.reset()
             textureScheduler.reset()
             lastCaneEventSeq = 0
+            lastRidgeSeq = 0
+            groove.reset()
+            lastTickTime = nil
 
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now(), repeating: .milliseconds(10), leeway: .milliseconds(2))
@@ -168,6 +177,41 @@ final class HapticController {
             self.stopContinuous()
             self.playDemoPattern(demo)
         }
+    }
+
+    /// Plays one texture preview (1.4). `scale` is texture strength times vibration strength.
+    func playTexturePreview(_ preview: TexturePreview, scale: Float) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.stopContinuous()
+            self.playPulses(preview.pulses(scale: scale, directional: false))
+        }
+    }
+
+    /// Plays planner pulses on the phone (handles are ignored), with intensity and sharpness curves.
+    private func playPulses(_ pulses: [PadPulse]) {
+        var events: [CHHapticEvent] = []
+        var curves: [CHHapticParameterCurve] = []
+        for p in pulses {
+            let parameters = [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: p.intensity),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: p.sharpness)
+            ]
+            switch p.kind {
+            case .transient:
+                events.append(CHHapticEvent(eventType: .hapticTransient, parameters: parameters, relativeTime: p.time))
+            case .continuous:
+                events.append(CHHapticEvent(eventType: .hapticContinuous, parameters: parameters,
+                                            relativeTime: p.time, duration: max(0.02, p.duration)))
+                if let endI = p.endIntensity, p.intensity > 0.001 {
+                    curves.append(CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: [
+                        .init(relativeTime: 0, value: 1),
+                        .init(relativeTime: max(0.02, p.duration), value: max(0, min(1, endI / p.intensity)))
+                    ], relativeTime: p.time))
+                }
+            }
+        }
+        play(events: events, curves: curves)
     }
 
     // MARK: - Tick
@@ -225,6 +269,11 @@ final class HapticController {
     }
 
     private func tickCane(_ s: State, now: Double) {
+        let dt = lastTickTime.map { now - $0 } ?? 0.01
+        lastTickTime = now
+        if s.headAlert || s.warning || s.cane.contact == .obstacle || s.cane.contact == .falling {
+            lastPriority = now
+        }
         // Head-height stays a separate double pulse, because a cane cannot feel overhangs.
         if s.headAlert, now - lastHead >= caneHeadRepeat {
             lastHead = now
@@ -250,6 +299,22 @@ final class HapticController {
         if s.cane.event != .none, s.cane.eventSequence != lastCaneEventSeq {
             lastCaneEventSeq = s.cane.eventSequence
             playCaneEvent(s.cane.event, hardness: s.cane.hardness)
+            if s.cane.event != .sweepTap { lastPriority = now }
+        }
+
+        // Texture layer: never within a moment of a warning, an obstacle, a step or a drop-off.
+        let tex = s.cane.texture
+        let textureAllowed = now - lastPriority >= TexturePriority.quietAfterWarning && s.cane.contact == .sliding
+        if tex.ridgeSequence != lastRidgeSeq {
+            lastRidgeSeq = tex.ridgeSequence
+            if textureAllowed, let kind = tex.ridge {
+                playPulses(TexturePulses.ridge(kind, strength: tex.ridgeStrength))
+            }
+        }
+        if textureAllowed, groove.update(rate: tex.grooveRate, dt: dt) {
+            play(events: [transient(at: 0, intensity: tex.grooveIntensity, sharpness: tex.grooveSharpness)])
+        } else if !textureAllowed {
+            groove.reset()
         }
 
         switch s.cane.surface {
@@ -261,9 +326,17 @@ final class HapticController {
             runContinuous(intensity: 0.03, sharpness: 0.05)
             textureScheduler.reset()
         case .sliding(let intensity, let sharpness, let tickInterval, let tickIntensity):
-            runContinuous(intensity: intensity, sharpness: sharpness)
-            if let tickInterval, tickIntensity > 0.04,
-               textureScheduler.shouldTap(now: now, interval: tickInterval) {
+            let profile = SurfaceFeelProfile.profile(for: tex.kind)
+            let mod = tex.kind == .unknown ? (intensity: Float(1), sharpness: Float(0))
+                : PadTexture.modulation(profile.pad, time: now)
+            runContinuous(intensity: intensity * (1 + 0.6 * tex.alongBuzz) * mod.intensity,
+                          sharpness: sharpness + 0.15 * tex.alongBuzz + mod.sharpness)
+            let gap = tickInterval.map { base -> Double in
+                tex.irregularity > 0 ? (profile.tickGap(index: textureTickIndex) ?? base) : base
+            }
+            if let gap, tickIntensity > 0.04,
+               textureScheduler.shouldTap(now: now, interval: gap) {
+                textureTickIndex &+= 1
                 play(events: [transient(at: 0, intensity: tickIntensity, sharpness: min(1, sharpness + 0.2))])
             }
         case .pressing(let intensity, let sharpness):

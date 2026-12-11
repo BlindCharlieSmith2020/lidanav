@@ -92,6 +92,15 @@ final class HapticRouter {
         if padOn { pad.playDemo(demo) }
     }
 
+    func playTexturePreview(_ preview: TexturePreview, scale: Float) {
+        lock.lock()
+        let phoneOn = phoneRunning
+        let padOn = padRunning
+        lock.unlock()
+        if phoneOn { phone.playTexturePreview(preview, scale: scale) }
+        if padOn { pad.playTexturePreview(preview, scale: scale) }
+    }
+
     /// Must be called with the lock held.
     private func applyRoute() {
         guard running else { return }

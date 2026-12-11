@@ -41,6 +41,10 @@ final class DualSenseHaptics {
     private var tickScheduler = TapScheduler()
     private var tickIndex = 0
     private var lastCaneEventSeq: UInt64 = 0
+    private var lastRidgeSeq: UInt64 = 0
+    private var groove = GrooveClicker()
+    private var lastTickTime: Double?
+    private var lastPriority: Double = -1_000
     private var lastHead: Double = 0
     private var lastWarning: Double = 0
     private var lastDropOff: Double = 0
@@ -264,6 +268,11 @@ final class DualSenseHaptics {
 
     private func tickCane(_ s: HapticController.State, now: Double) {
         let planner = config.planner
+        let dt = lastTickTime.map { now - $0 } ?? 0.01
+        lastTickTime = now
+        if s.headAlert || s.warning || s.cane.contact == .obstacle || s.cane.contact == .falling {
+            lastPriority = now
+        }
         if s.headAlert, now - lastHead >= headRepeat {
             lastHead = now
             stopRumble()
@@ -286,9 +295,26 @@ final class DualSenseHaptics {
         if s.cane.event != .none, s.cane.eventSequence != lastCaneEventSeq {
             lastCaneEventSeq = s.cane.eventSequence
             play(planner.pulses(for: s.cane.event, hardness: s.cane.hardness, pan: s.pan))
+            if s.cane.event != .sweepTap { lastPriority = now }
         }
 
-        let levels = planner.surface(s.cane.surface, roughness: s.cane.roughness, pan: s.pan, time: now)
+        // 1.4 texture layer, quiet just after any warning.
+        let tex = s.cane.texture
+        let textureAllowed = now - lastPriority >= TexturePriority.quietAfterWarning && s.cane.contact == .sliding
+        if tex.ridgeSequence != lastRidgeSeq {
+            lastRidgeSeq = tex.ridgeSequence
+            if textureAllowed, let kind = tex.ridge {
+                play(planner.ridge(kind, strength: tex.ridgeStrength, pan: s.pan))
+            }
+        }
+        if textureAllowed, groove.update(rate: tex.grooveRate, dt: dt) {
+            play([planner.groove(intensity: tex.grooveIntensity, sharpness: tex.grooveSharpness, pan: s.pan)])
+        } else if !textureAllowed {
+            groove.reset()
+        }
+
+        let levels = planner.surface(s.cane.surface, roughness: s.cane.roughness, pan: s.pan, time: now,
+                                     kind: tex.kind, alongBuzz: tex.alongBuzz)
         setRumble(levels, now: now)
 
         if case let .sliding(_, sharpness, interval?, tickIntensity) = s.cane.surface, tickIntensity > 0.04 {
@@ -569,6 +595,22 @@ final class DualSenseHaptics {
             case .noDepth:
                 self.play(planner.warning())
             }
+        }
+    }
+
+    /// Plays one texture preview (1.4), sweeping across the handles.
+    func playTexturePreview(_ preview: TexturePreview, scale: Float) {
+        queue.async { [weak self] in
+            guard let self, self.running else { return }
+            self.stopRumble()
+            self.state = HapticController.State()
+            let k = self.config.planner.intensity
+            self.play(preview.pulses(scale: scale, directional: self.config.planner.directional).map {
+                var p = $0
+                p.intensity = min(1, p.intensity * k)
+                p.endIntensity = p.endIntensity.map { min(1, $0 * k) }
+                return p
+            })
         }
     }
 

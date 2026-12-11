@@ -15,6 +15,11 @@ struct FrameStatus: Sendable {
     var yawRateDegreesPerSecond: Double
     /// Optional scene-mesh or plane hit along the virtual cane.
     var meshHit: MeshHit?
+    /// Heading, degrees, clockwise (right) positive. 1.4: keeps plank lines fixed to the world.
+    var headingDegrees: Double = 0
+    /// Walking speed in your own frame, metres per second (right and forward), smoothed.
+    var walkingLateral: Float = 0
+    var walkingForward: Float = 0
 }
 
 /// Runs the ARKit session (LiDAR scene depth) and turns frames into ScanResults.
@@ -36,6 +41,11 @@ final class DepthScanner: NSObject, ARSessionDelegate {
     private var geometryResolved = false
     private var lastYawDegrees: Double?
     private var lastYawTime: TimeInterval = 0
+    private var lastPosition: SIMD3<Float>?
+    private var lastPositionTime: TimeInterval = 0
+    private var walkVX: Double = 0
+    private var walkVZ: Double = 0
+    private var frameCounter = 0
 
     /// True on iPhones and iPads with a LiDAR Scanner.
     static var isSupported: Bool {
@@ -87,6 +97,9 @@ final class DepthScanner: NSObject, ARSessionDelegate {
         lastAnalysis = 0
         lastYawDegrees = nil
         lastYawTime = 0
+        lastPosition = nil
+        walkVX = 0
+        walkVZ = 0
         session.run(config, options: [.resetTracking, .removeExistingAnchors])
     }
 
@@ -117,13 +130,19 @@ final class DepthScanner: NSObject, ARSessionDelegate {
 
         var trackingNormal = false
         if case .normal = camera.trackingState { trackingNormal = true }
-        let yawRate = yawRateDegreesPerSecond(camera: camera, timestamp: frame.timestamp)
+        let heading = CaneHeading.headingDegrees(lookX: Double(-camera.transform.columns.2.x),
+                                                 lookZ: Double(-camera.transform.columns.2.z))
+        let yawRate = yawRateDegreesPerSecond(heading: heading, timestamp: frame.timestamp)
+        let walking = walkingVelocity(camera: camera, timestamp: frame.timestamp, heading: heading)
         let caneHit = raycastCane(frame: frame, tiltDegrees: tilt, settings: settings)
         let status = FrameStatus(timestamp: frame.timestamp, tiltDegrees: tilt,
                                  ambientIntensity: frame.lightEstimate.map { Double($0.ambientIntensity) },
                                  trackingNormal: trackingNormal,
                                  yawRateDegreesPerSecond: yawRate,
-                                 meshHit: caneHit)
+                                 meshHit: caneHit,
+                                 headingDegrees: heading,
+                                 walkingLateral: walking.lateral,
+                                 walkingForward: walking.forward)
 
         // Raw depth reacts fastest for the swept cane beam; smoothed depth is steadier for
         // wide scans and ground profiles.
@@ -143,11 +162,26 @@ final class DepthScanner: NSObject, ARSessionDelegate {
         let res = camera.imageResolution
         let viewport = CGSize(width: res.height, height: res.width)
         let viewToImage = frame.displayTransform(for: .portrait, viewportSize: viewport).inverted()
+        // 1.4 surface analysis: roughness every frame, plank and grout lines about 10 times a second.
+        frameCounter &+= 1
+        let detail: SurfaceDetail
+        if !settings.surfaceAnalysis {
+            detail = .off
+        } else {
+            let every = max(1, Int((1 / max(interval, 0.001)) / 10))
+            detail = frameCounter % every == 0 ? .full : .roughness
+        }
+        let image = frame.capturedImage
+        let useImage = detail != .off && settings.useCameraImage
+            && CVPixelBufferGetPlaneCount(image) >= 2
+        if useImage { CVPixelBufferLockBaseAddress(image, .readOnly) }
+        defer { if useImage { CVPixelBufferUnlockBaseAddress(image, .readOnly) } }
+        let luma: LumaSampler? = useImage ? Self.lumaSampler(image) : nil
         let result = analyzer.analyze(grid: grid, settings: settings, cameraTiltDegrees: tilt,
                                       viewToSensor: { x, y in
             let p = CGPoint(x: x, y: y).applying(viewToImage)
             return (Double(p.x), Double(p.y))
-        }, meshHit: caneHit)
+        }, meshHit: caneHit, luma: luma, surfaceDetail: detail)
         onResult?(result, status)
     }
 
@@ -166,22 +200,58 @@ final class DepthScanner: NSObject, ARSessionDelegate {
 
     // MARK: Motion and cane raycast
 
-    private func yawRateDegreesPerSecond(camera: ARCamera, timestamp: TimeInterval) -> Double {
-        // Look is along -Z. The heading in the ground plane is atan2(look.x, look.z).
-        let lookX = Double(-camera.transform.columns.2.x)
-        let lookZ = Double(-camera.transform.columns.2.z)
-        let yaw = atan2(lookX, lookZ) * 180 / .pi
+    /// Turning rate, degrees per second, positive when turning right.
+    /// 1.4 fix: 1.3 used atan2(look.x, look.z) directly, which grows when turning LEFT, so the
+    /// DualSense left and right handles were swapped. CaneHeading is unit-tested for the sign.
+    private func yawRateDegreesPerSecond(heading: Double, timestamp: TimeInterval) -> Double {
         defer {
-            lastYawDegrees = yaw
+            lastYawDegrees = heading
             lastYawTime = timestamp
         }
         guard let last = lastYawDegrees, timestamp > lastYawTime else { return 0 }
         let dt = timestamp - lastYawTime
         guard dt > 0, dt < 0.5 else { return 0 }
-        var dyaw = yaw - last
-        if dyaw > 180 { dyaw -= 360 }
-        if dyaw < -180 { dyaw += 360 }
-        return dyaw / dt
+        return CaneHeading.delta(from: last, to: heading) / dt
+    }
+
+    /// Smoothed walking velocity in your own frame, from ARKit's camera position.
+    private func walkingVelocity(camera: ARCamera, timestamp: TimeInterval, heading: Double) -> (lateral: Float, forward: Float) {
+        let p = SIMD3<Float>(camera.transform.columns.3.x, camera.transform.columns.3.y, camera.transform.columns.3.z)
+        defer { lastPosition = p; lastPositionTime = timestamp }
+        guard let last = lastPosition, timestamp > lastPositionTime, timestamp - lastPositionTime < 0.5 else {
+            walkVX = 0; walkVZ = 0
+            return (0, 0)
+        }
+        let dt = timestamp - lastPositionTime
+        let a = 1 - exp(-dt / 0.15)
+        walkVX += (Double(p.x - last.x) / dt - walkVX) * a
+        walkVZ += (Double(p.z - last.z) / dt - walkVZ) * a
+        return CaneHeading.walkingFrame(vx: walkVX, vz: walkVZ, headingDegrees: heading)
+    }
+
+    /// Reads the camera's luminance plane in small 4 x 4 pixel blocks. The buffer must be locked.
+    static func lumaSampler(_ image: CVPixelBuffer) -> LumaSampler? {
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(image, 0) else { return nil }
+        let width = CVPixelBufferGetWidthOfPlane(image, 0)
+        let height = CVPixelBufferGetHeightOfPlane(image, 0)
+        let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(image, 0)
+        guard width > 8, height > 8 else { return nil }
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        return { x, y in
+            let cx = min(width - 3, max(1, Int(x * Double(width))))
+            let cy = min(height - 3, max(1, Int(y * Double(height))))
+            var sum = 0, detail = 0, n = 0, d = 0
+            for yy in (cy - 1)...(cy + 2) {
+                let row = bytes + yy * rowBytes
+                for xx in (cx - 1)...(cx + 2) {
+                    let v = Int(row[xx])
+                    sum += v
+                    n += 1
+                    if xx < cx + 2 { detail += abs(Int(row[xx + 1]) - v); d += 1 }
+                }
+            }
+            return LumaSample(mean: Float(sum) / Float(n) / 255, detail: Float(detail) / Float(max(1, d)) / 255)
+        }
     }
 
     /// Raycasts the virtual cane against detected planes and, when it is cheap enough, the scene mesh.
@@ -219,6 +289,7 @@ final class DepthScanner: NSObject, ARSessionDelegate {
                              maxDistance: Float) -> MeshHit? {
         var bestDistance = maxDistance
         var bestFacing: Float = 0
+        var bestClass: UInt8?
         var found = false
         var triangles = 0
         let budget = 24_000
@@ -238,6 +309,7 @@ final class DepthScanner: NSObject, ARSessionDelegate {
 
             let indexBytes = faces.bytesPerIndex
             let indexBase = faces.buffer.contents()
+            let classes = geometry.classification
 
             func vertex(_ i: Int) -> SIMD3<Float> {
                 let ptr = buffer.advanced(by: vertices.offset + i * stride).assumingMemoryBound(to: Float.self)
@@ -263,12 +335,19 @@ final class DepthScanner: NSObject, ARSessionDelegate {
                     bestDistance = t
                     bestFacing = abs(simd_dot(simd_normalize(normal), -direction))
                     found = true
+                    if let classes, f < classes.count {
+                        bestClass = classes.buffer.contents()
+                            .advanced(by: classes.offset + f * classes.stride)
+                            .load(as: UInt8.self)
+                    } else {
+                        bestClass = nil
+                    }
                 }
             }
             if triangles > budget { break }
         }
         guard found else { return nil }
-        return MeshHit(distance: bestDistance, facing: bestFacing)
+        return MeshHit(distance: bestDistance, facing: bestFacing, classification: bestClass)
     }
 
     /// Möller–Trumbore. Returns distance along the ray and the triangle normal.

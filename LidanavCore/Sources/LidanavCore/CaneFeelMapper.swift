@@ -41,9 +41,13 @@ public struct CaneHapticState: Equatable, Sendable {
     public var contact: CaneContact
     public var roughness: Float
     public var hardness: Float
+    /// 1.4: surface kind, ridges, and plank or grout rhythm.
+    public var texture: CaneTextureFeel
 
     public init(surface: Surface = .silence, event: CaneEvent = .none, eventSequence: UInt64 = 0,
-                contact: CaneContact = .none, roughness: Float = 0, hardness: Float = 0.5) {
+                contact: CaneContact = .none, roughness: Float = 0, hardness: Float = 0.5,
+                texture: CaneTextureFeel = CaneTextureFeel()) {
+        self.texture = texture
         self.surface = surface
         self.event = event
         self.eventSequence = eventSequence
@@ -67,6 +71,13 @@ public struct CaneFeelMapper: Sendable {
     public var strength: Float
 
     public var reversal = SweepReversalDetector()
+    /// 1.4 texture features. Obstacles, drop-offs and steps are unaffected by these.
+    public var textureOptions = CaneTextureOptions()
+    public private(set) var tracker = SurfaceTracker()
+    private var ridgeDetector = RidgeDetector()
+    private var ridgeSequence: UInt64 = 0
+    private var lastFloorDelta: Float?
+    private var lastPriorityEvent: Double = -1_000
 
     /// Where the tip is relative to the learned floor.
     public enum Level: Equatable, Sendable { case floor, above, below }
@@ -134,6 +145,10 @@ public struct CaneFeelMapper: Sendable {
         lastTilt = nil
         lastTiltTime = nil
         reversal.reset()
+        tracker.reset()
+        ridgeDetector.reset()
+        lastFloorDelta = nil
+        lastPriorityEvent = -1_000
     }
 
     /// The learned floor, metres below the phone, if known.
@@ -169,7 +184,8 @@ public struct CaneFeelMapper: Sendable {
     }
 
     public mutating func update(sample: CaneTipSample, yawRateDegreesPerSecond: Double,
-                                now: Double) -> CaneHapticState {
+                                now: Double, motion: TipMotion? = nil) -> CaneHapticState {
+        lastFloorDelta = nil
         let eventFromSweep = reversal.update(rate: yawRateDegreesPerSecond, now: now,
                                              sensitivity: calibration.sensitivity)
         // Pitch rate from the ray angle, which follows the phone's tilt.
@@ -197,11 +213,68 @@ public struct CaneFeelMapper: Sendable {
 
         if event != .none {
             eventSequence &+= 1
+            if event != .sweepTap { lastPriorityEvent = now }
         }
+        if contact != .sliding { lastPriorityEvent = max(lastPriorityEvent, contact == .none ? -1_000 : now) }
         self.contact = contact
         lastSurface = classified.surface
+
+        // 1.4 texture layer. Only while the tip is sliding on the floor, never during a warning.
+        tracker.update(sample.surface, headingDegrees: motion?.headingDegrees, now: now)
+        var texture = CaneTextureFeel()
+        let quiet = now - lastPriorityEvent < TexturePriority.quietAfterWarning
+        let onFloor = contact == .sliding && level == .floor && technique == .constantContact
+        if onFloor {
+            texture.kind = tracker.kind
+            if textureOptions.textures, case .sliding = surface {
+                surface = textureSurface(kind: tracker.kind,
+                                         roughness: tracker.kind == .unknown ? sample.roughness : tracker.roughness)
+                texture.irregularity = SurfaceFeelProfile.profile(for: tracker.kind).irregularity
+            }
+            if textureOptions.grain, !quiet, let motion,
+               let grain = tracker.currentGrain(headingDegrees: motion.headingDegrees),
+               tracker.kind == .planks || tracker.kind == .grid {
+                let feel = GrainFeel.compute(grain: grain, motion: motion)
+                let t = calibration.textureStrength * strength
+                texture.grooveRate = feel.clickRate
+                texture.grooveIntensity = min(1, (0.25 + 0.45 * min(1, grain.score * 1.5)) * t)
+                texture.grooveSharpness = tracker.kind == .grid ? 0.7 : 0.9
+                texture.alongBuzz = feel.alongBuzz
+            }
+        }
+        ridgeDetector.sensitivity = textureOptions.ridgeSensitivity
+        if textureOptions.ridges, onFloor, event == .none, !fastMotion {
+            let moving = abs(yawRateDegreesPerSecond) >= 8 || (motion?.speed ?? 0) >= 0.05
+            if let r = ridgeDetector.update(heightUp: lastFloorDelta.map { -$0 },
+                                            signature: sample.surface?.edgeSignature,
+                                            maxHeight: stepMargin(), now: now, moving: moving), !quiet {
+                ridgeSequence &+= 1
+                texture.ridge = r.kind
+                texture.ridgeStrength = r.strength * max(0.4, calibration.textureStrength) * strength
+            }
+        } else {
+            ridgeDetector.reset()
+        }
+        texture.ridgeSequence = ridgeSequence
         return CaneHapticState(surface: surface, event: event, eventSequence: eventSequence,
-                               contact: contact, roughness: sample.roughness, hardness: sample.hardness)
+                               contact: contact, roughness: sample.roughness, hardness: sample.hardness,
+                               texture: texture)
+    }
+
+    /// The sliding feel for a recognised surface, scaled by texture and vibration strength.
+    public func textureSurface(kind: SurfaceKind, roughness: Float) -> CaneHapticState.Surface {
+        guard kind != .unknown else { return sliding(roughness: roughness) }
+        let p = SurfaceFeelProfile.profile(for: kind)
+        let t = calibration.textureStrength * strength
+        let r = min(1, max(0, roughness))
+        let intensity = min(1, (p.intensity + 0.05 * r) * t)
+        var interval: Double? = nil
+        var tick: Float = 0
+        if let base = p.tickInterval, t > 0.05 {
+            interval = base
+            tick = min(1, p.tickIntensity * t)
+        }
+        return .sliding(intensity: intensity, sharpness: min(1, p.sharpness), tickInterval: interval, tickIntensity: tick)
     }
 
     private struct Classified {
@@ -260,6 +333,7 @@ public struct CaneFeelMapper: Sendable {
 
         // Positive delta means the surface is lower than the floor (a drop), negative is higher (a step).
         let delta = below - base
+        lastFloorDelta = delta
         let extra = distanceAllowance(floorHit: sample.floorHit)
         let dropM = dropMargin() + extra
         let stepM = stepMargin() + extra

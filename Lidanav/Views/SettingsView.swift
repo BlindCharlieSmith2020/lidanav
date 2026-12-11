@@ -26,7 +26,7 @@ struct SettingsView: View {
                         }
                         .accessibilityHint(settings.sweepTechnique.hint)
                         VStack(alignment: .leading) {
-                            Text("Cane length: \(SettingsStore.metres(settings.caneLength))")
+                            Text("Cane length, tip distance: \(SettingsStore.metres(settings.caneLength))")
                             Slider(value: $settings.caneLength,
                                    in: Double(CaneCalibration.lengthRange.lowerBound)...Double(CaneCalibration.lengthRange.upperBound),
                                    step: 0.05)
@@ -59,17 +59,45 @@ struct SettingsView: View {
                             Slider(value: $settings.textureStrength, in: 0...1, step: 0.05)
                                 .accessibilityLabel("Texture strength")
                                 .accessibilityValue(SettingsStore.percent(settings.textureStrength))
-                                .accessibilityHint("How strong the sliding rumble and roughness ticks feel. Contacts and warnings are not affected.")
+                                .accessibilityHint("How strong the surface feel, ridge ticks and plank clicks are. Obstacles, drop-offs and warnings are not affected.")
                         }
                     }
-                    Button("Test haptic sensations") { showingHapticTest = true }
-                        .accessibilityHint("Opens a list of every vibration. Double tap one to feel it and hear its name.")
+                    Button("Test haptic sensations and texture preview") { showingHapticTest = true }
+                        .accessibilityHint("Opens a list of every vibration and every surface texture. Double tap one to feel it and hear its name.")
                 } header: {
                     Text("Cane feel")
                 } footer: {
                     Text(settings.hapticStyle == .cane
                          ? "Hold the phone like a cane handle and sweep it left and right. The tip is about \(SettingsStore.metres(settings.caneLength)) ahead, along the cane."
                          : HapticStyle.classic.hint)
+                }
+
+                if settings.hapticStyle == .cane {
+                    Section {
+                        Toggle("Surface textures", isOn: $settings.surfaceTextures)
+                            .accessibilityHint("Carpet, tiles, planks, gravel and other surfaces each get their own feel while the tip slides.")
+                        Toggle("Ridges and thresholds", isOn: $settings.ridgesEnabled)
+                            .accessibilityHint("A tick when the tip crosses a door threshold, a mat edge, a lip or the edge between two surfaces.")
+                        if settings.ridgesEnabled {
+                            VStack(alignment: .leading) {
+                                Text("Ridge sensitivity: \(SettingsStore.percent(settings.ridgeSensitivity))")
+                                Slider(value: $settings.ridgeSensitivity, in: 0.2...1, step: 0.05)
+                                    .accessibilityLabel("Ridge sensitivity")
+                                    .accessibilityValue(SettingsStore.percent(settings.ridgeSensitivity))
+                                    .accessibilityHint("Higher notices smaller ridges, down to about 1 centimetre, but gives more false ticks.")
+                            }
+                        }
+                        Toggle("Plank and grout rhythm", isOn: $settings.grainEnabled)
+                            .accessibilityHint("Clicks when you sweep across planks, grout lines or bars, and a smooth buzz when you sweep along them.")
+                        Toggle("Use the camera image too", isOn: $settings.useCameraImage)
+                            .accessibilityHint("Plank gaps, grout lines and carpet texture are too fine for LiDAR, so Lidanav looks for them in the camera image. Nothing is recorded or sent.")
+                        Toggle("Speak surface names", isOn: $settings.speakSurfaces)
+                            .accessibilityHint("Says the surface, such as Planks or Carpet or rug, when it changes. Off by default.")
+                    } header: {
+                        Text("Surface feel")
+                    } footer: {
+                        Text("Surfaces are a best guess. LiDAR sees about a centimetre at the cane tip, so carpet versus tile, and plank direction, are approximate and can be fooled by shadows, patterns and lighting. Obstacles, drop-offs and steps always come first. Keep using your real cane.")
+                    }
                 }
 
                 Section {

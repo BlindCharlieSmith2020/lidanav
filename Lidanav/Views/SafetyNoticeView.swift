@@ -11,6 +11,7 @@ struct SafetyNoticeView: View {
         "It uses the iPhone's LiDAR Scanner, which can miss glass doors and windows, mirrors, very thin poles, wires and chains, and some dark or shiny surfaces.",
         "Bright sunlight can weaken or block LiDAR. When Lidanav has no depth, it gives a long soft buzz every 2 seconds.",
         "It only senses where the phone points. Drop-off detection is not guaranteed to find every kerb, step or hole.",
+        "Surface feel (carpet, tiles, planks, ridges) is a best guess. LiDAR sees about a centimetre at the cane tip, so it can miss small ridges and mistake one surface for another. It adds to your cane; it never replaces it.",
         "Lidanav stops when the screen locks or you leave the app. Scanning uses a lot of battery and can make the phone warm."
     ]
 

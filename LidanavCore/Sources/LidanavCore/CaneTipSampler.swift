@@ -7,10 +7,13 @@ public struct MeshHit: Equatable, Sendable {
     public var distance: Float
     /// How squarely the surface faces the cane: 1 is a wall, 0 is a glancing ground hit.
     public var facing: Float
+    /// ARKit mesh classification raw value of the hit face, when the scene mesh was hit.
+    public var classification: UInt8?
 
-    public init(distance: Float, facing: Float) {
+    public init(distance: Float, facing: Float, classification: UInt8? = nil) {
         self.distance = distance
         self.facing = min(1, max(0, facing.isFinite ? facing : 0))
+        self.classification = classification
     }
 }
 
@@ -35,10 +38,13 @@ public struct CaneTipSample: Equatable, Sendable {
     public var floorHit: Float?
     /// Fraction of high-confidence depth pixels at the tip, 0...1.
     public var floorConfidence: Float
+    /// Surface features of the floor patch around the tip (1.4), when measured.
+    public var surface: SurfaceFeatures?
 
     public init(hitDistance: Float?, expectedDistance: Float, length: Float, projection: TipProjection,
                 roughness: Float, hardness: Float, heightDelta: Float?, validFraction: Float,
-                floorHit: Float? = nil, floorConfidence: Float? = nil) {
+                floorHit: Float? = nil, floorConfidence: Float? = nil, surface: SurfaceFeatures? = nil) {
+        self.surface = surface
         self.hitDistance = hitDistance
         self.expectedDistance = expectedDistance
         self.length = length
@@ -82,7 +88,9 @@ public enum CaneTipSampler {
                               cameraTiltDegrees: Double,
                               viewToSensor: (Double, Double) -> (Double, Double),
                               meshHit: MeshHit? = nil,
-                              minimumConfidence: DepthConfidence = .medium) -> CaneTipSample {
+                              minimumConfidence: DepthConfidence = .medium,
+                              luma: LumaSampler? = nil,
+                              surfaceDetail: SurfaceDetail = .off) -> CaneTipSample {
         let length = CaneCalibration.clampLength(calibration.length)
         let angle = calibration.usedAngle(cameraTiltDegrees: cameraTiltDegrees)
         let projection = CaneGeometry.projectTip(geometry: geometry, cameraTiltDegrees: cameraTiltDegrees,
@@ -135,10 +143,16 @@ public enum CaneTipSampler {
         let hardness = SurfaceTexture.hardness(facing: facing, roughness: roughness)
         let heightDelta = heightOffset(hit: hit, expected: expected,
                                        rayDegreesBelowHorizon: projection.rayDegreesBelowHorizon)
+        let surface = FloorPatchSampler.features(grid: grid, geometry: geometry, tip: projection,
+                                                 cameraTiltDegrees: cameraTiltDegrees, viewToSensor: viewToSensor,
+                                                 luma: luma, detail: surfaceDetail,
+                                                 minimumConfidence: minimumConfidence,
+                                                 meshClassification: meshHit?.classification)
         return CaneTipSample(hitDistance: hit, expectedDistance: expected, length: length,
                              projection: projection, roughness: roughness, hardness: hardness,
                              heightDelta: heightDelta, validFraction: reading.validFraction,
-                             floorHit: floorReading.distance, floorConfidence: floorReading.validFraction)
+                             floorHit: floorReading.distance, floorConfidence: floorReading.validFraction,
+                             surface: surface)
     }
 
     /// Vertical difference between the hit and the expected ground, metres. Positive means the surface is higher (a step up).

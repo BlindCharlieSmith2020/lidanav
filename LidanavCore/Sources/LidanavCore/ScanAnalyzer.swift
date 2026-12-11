@@ -12,6 +12,11 @@ public struct ScanSettings: Equatable, Sendable {
     /// Virtual cane calibration, used to sample the tip even in Classic style (Classic simply ignores it).
     public var cane: CaneCalibration = CaneCalibration()
 
+    /// 1.4: measure the floor patch around the tip (textures, ridges, planks).
+    public var surfaceAnalysis: Bool = false
+    /// 1.4: also use the camera image for plank gaps, grout lines and fine texture.
+    public var useCameraImage: Bool = true
+
     public static let coneRange: ClosedRange<Double> = 2...30
 
     public init() {}
@@ -63,7 +68,9 @@ public struct ScanAnalyzer: Sendable {
 
     public func analyze(grid: DepthGrid, settings: ScanSettings, cameraTiltDegrees: Double,
                         viewToSensor: (Double, Double) -> (Double, Double),
-                        meshHit: MeshHit? = nil) -> ScanResult {
+                        meshHit: MeshHit? = nil,
+                        luma: LumaSampler? = nil,
+                        surfaceDetail: SurfaceDetail = .off) -> ScanResult {
         var options = DepthSamplerOptions()
         options.minimumConfidence = settings.minimumConfidence
         options.maximumDepth = max(settings.range + 1, 3)
@@ -72,7 +79,8 @@ public struct ScanAnalyzer: Sendable {
             var r = result
             r.tip = CaneTipSampler.sample(grid: grid, geometry: geometry, calibration: settings.cane,
                                           cameraTiltDegrees: cameraTiltDegrees, viewToSensor: viewToSensor,
-                                          meshHit: meshHit, minimumConfidence: settings.minimumConfidence)
+                                          meshHit: meshHit, minimumConfidence: settings.minimumConfidence,
+                                          luma: luma, surfaceDetail: surfaceDetail)
             return r
         }
 
