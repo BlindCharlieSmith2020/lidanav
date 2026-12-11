@@ -241,7 +241,7 @@ public struct CaneFeelMapper: Sendable {
                let grain = tracker.currentGrain(headingDegrees: motion.headingDegrees),
                tracker.kind == .planks || tracker.kind == .grid || tracker.kind == .ridgedMatting {
                 let feel = GrainFeel.compute(grain: grain, motion: motion)
-                let t = min(1, calibration.textureStrength * strength * Self.textureOutputGain)
+                let t = calibration.textureStrength * strength * Self.textureOutputGain
                 texture.grooveRate = feel.clickRate
                 texture.grooveIntensity = min(1, (0.25 + 0.45 * min(1, grain.score * 1.5)) * t)
                 texture.grooveSharpness = tracker.kind == .grid ? 0.7 : (tracker.kind == .ridgedMatting ? 0.82 : 0.9)
@@ -271,7 +271,7 @@ public struct CaneFeelMapper: Sendable {
     public func textureSurface(kind: SurfaceKind, roughness: Float) -> CaneHapticState.Surface {
         guard kind != .unknown else { return sliding(roughness: roughness) }
         let p = SurfaceFeelProfile.profile(for: kind)
-        let t = min(1, calibration.textureStrength * strength * Self.textureOutputGain)
+        let t = calibration.textureStrength * strength * Self.textureOutputGain
         let r = min(1, max(0, roughness))
         let intensity = min(1, (p.intensity + 0.05 * r) * t * Self.surfaceBodyGain)
         var interval: Double? = nil
@@ -469,7 +469,7 @@ public struct CaneFeelMapper: Sendable {
     }
 
     public func sliding(roughness: Float) -> CaneHapticState.Surface {
-        let t = min(1, calibration.textureStrength * strength * Self.textureOutputGain)
+        let t = calibration.textureStrength * strength * Self.textureOutputGain
         let r = min(1, max(0, roughness))
         let intensity = (0.12 + 0.20 * r) * t * Self.surfaceBodyGain
         let sharpness = 0.08 + 0.58 * r
