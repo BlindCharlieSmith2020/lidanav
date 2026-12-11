@@ -285,6 +285,14 @@ final class TextureTests: XCTestCase {
         XCTAssertGreaterThan(ci, si)
     }
 
+    func testSurfaceBodyUsesTheStrongerCaneGain() {
+        let m = CaneFeelMapper(calibration: CaneCalibration(textureStrength: 0.8))
+        guard case let .sliding(intensity, _, _, _) = m.textureSurface(kind: .cobbles, roughness: 0.4) else {
+            return XCTFail("cobblestones should produce a sliding surface")
+        }
+        XCTAssertGreaterThan(intensity, 0.4)
+    }
+
     func testCobblesAreSharperAndMoreIrregularThanRidgedMatting() {
         let cobbles = SurfaceFeelProfile.profile(for: .cobbles)
         let mat = SurfaceFeelProfile.profile(for: .ridgedMatting)

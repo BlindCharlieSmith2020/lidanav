@@ -65,6 +65,12 @@ public struct CaneHapticState: Equatable, Sendable {
 /// Steps up and drop-offs are judged against a learned floor level instead: how far the floor is below
 /// the phone, from high-confidence depth only, and only after the change has lasted several frames.
 public struct CaneFeelMapper: Sendable {
+    /// Surface cues must be clearly perceptible through a phone held in the hand. This gain is
+    /// limited to the learnable texture layer; obstacle, step, drop-off and head-height events
+    /// keep their established priority and strength.
+    public static let textureOutputGain: Float = 1.65
+    /// Additional body for continuous surface contact; transient safety events are not changed.
+    public static let surfaceBodyGain: Float = 1.45
     public var calibration: CaneCalibration
     public var technique: SweepTechnique
     /// Overall vibration strength from settings, 0.2...1.
@@ -235,7 +241,7 @@ public struct CaneFeelMapper: Sendable {
                let grain = tracker.currentGrain(headingDegrees: motion.headingDegrees),
                tracker.kind == .planks || tracker.kind == .grid || tracker.kind == .ridgedMatting {
                 let feel = GrainFeel.compute(grain: grain, motion: motion)
-                let t = calibration.textureStrength * strength
+                let t = min(1, calibration.textureStrength * strength * Self.textureOutputGain)
                 texture.grooveRate = feel.clickRate
                 texture.grooveIntensity = min(1, (0.25 + 0.45 * min(1, grain.score * 1.5)) * t)
                 texture.grooveSharpness = tracker.kind == .grid ? 0.7 : (tracker.kind == .ridgedMatting ? 0.82 : 0.9)
@@ -250,7 +256,7 @@ public struct CaneFeelMapper: Sendable {
                                             maxHeight: stepMargin(), now: now, moving: moving), !quiet {
                 ridgeSequence &+= 1
                 texture.ridge = r.kind
-                texture.ridgeStrength = r.strength * max(0.4, calibration.textureStrength) * strength
+                texture.ridgeStrength = min(1, r.strength * max(0.4, calibration.textureStrength) * strength * Self.textureOutputGain)
             }
         } else {
             ridgeDetector.reset()
@@ -265,9 +271,9 @@ public struct CaneFeelMapper: Sendable {
     public func textureSurface(kind: SurfaceKind, roughness: Float) -> CaneHapticState.Surface {
         guard kind != .unknown else { return sliding(roughness: roughness) }
         let p = SurfaceFeelProfile.profile(for: kind)
-        let t = calibration.textureStrength * strength
+        let t = min(1, calibration.textureStrength * strength * Self.textureOutputGain)
         let r = min(1, max(0, roughness))
-        let intensity = min(1, (p.intensity + 0.05 * r) * t)
+        let intensity = min(1, (p.intensity + 0.05 * r) * t * Self.surfaceBodyGain)
         var interval: Double? = nil
         var tick: Float = 0
         if let base = p.tickInterval, t > 0.05 {
@@ -463,9 +469,9 @@ public struct CaneFeelMapper: Sendable {
     }
 
     public func sliding(roughness: Float) -> CaneHapticState.Surface {
-        let t = calibration.textureStrength * strength
+        let t = min(1, calibration.textureStrength * strength * Self.textureOutputGain)
         let r = min(1, max(0, roughness))
-        let intensity = (0.12 + 0.20 * r) * t
+        let intensity = (0.12 + 0.20 * r) * t * Self.surfaceBodyGain
         let sharpness = 0.08 + 0.58 * r
         var tickInterval: Double? = nil
         var tickIntensity: Float = 0

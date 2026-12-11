@@ -163,7 +163,8 @@ public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
     /// The pulses for this preview. `scale` is texture strength times vibration strength.
     /// Sweeps from left to right and back, so the DualSense handles follow it.
     public func pulses(scale: Float, directional: Bool = true) -> [PadPulse] {
-        let k = max(0.3, min(1.5, scale))
+        // Previews should teach the same clearly perceptible strength used by the live cane.
+        let k = max(0.3, min(1.5, scale * CaneFeelMapper.textureOutputGain))
         let step = 0.05
         var out: [PadPulse] = []
         func side(_ t: Double) -> PadLocality {
@@ -178,7 +179,7 @@ public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
             var nextTick = 0.05
             while t < TexturePreview.duration {
                 let mod = PadTexture.modulation(p.pad, time: t)
-                let i = min(1, p.intensity * (1 + 0.6 * buzz) * mod.intensity * k)
+                let i = min(1, p.intensity * CaneFeelMapper.surfaceBodyGain * (1 + 0.6 * buzz) * mod.intensity * k)
                 let s = min(1, max(0, p.sharpness + mod.sharpness + 0.15 * buzz))
                 out.append(PadPulse(kind: .continuous, locality: .bothHandles, time: t, duration: step + 0.005,
                                     intensity: i, sharpness: s))
