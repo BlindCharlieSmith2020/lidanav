@@ -235,6 +235,21 @@ final class TextureTests: XCTestCase {
         if case .pressing = last.surface {} else { XCTFail("obstacle press expected") }
     }
 
+    func testEverySurfaceIsStrongAtDefaultTextureStrength() {
+        // Defaults are vibration strength 1.0 and texture strength 0.8. The old
+        // profiles landed around 0.08-0.19 here and disappeared while walking.
+        let m = CaneFeelMapper()
+        for kind in SurfaceKind.allCases {
+            guard case let .sliding(intensity, _, _, tickIntensity) = m.textureSurface(kind: kind, roughness: 0.1) else {
+                return XCTFail("expected sliding for \(kind)")
+            }
+            XCTAssertGreaterThanOrEqual(intensity, 0.33, "\(kind) is too soft at default settings")
+            if tickIntensity > 0 {
+                XCTAssertGreaterThanOrEqual(tickIntensity, 0.45, "\(kind) ticks are too soft at default settings")
+            }
+        }
+    }
+
     func testCarpetFeelsDullerThanSmoothFloor() {
         let m = CaneFeelMapper()
         guard case let .sliding(ci, cs, _, _) = m.textureSurface(kind: .carpet, roughness: 0.1),

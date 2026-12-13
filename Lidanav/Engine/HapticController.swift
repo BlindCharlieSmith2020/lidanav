@@ -27,7 +27,7 @@ enum HapticDemo: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .smoothFloor:
-            return "A soft, fine, low rumble, like the tip sliding on a smooth floor."
+            return "A clear, fine rumble, like the tip sliding on a smooth floor."
         case .roughGround:
             return "A grainier rumble with little ticks, like grass or gravel."
         case .sweepTap:
@@ -37,7 +37,7 @@ enum HapticDemo: String, CaseIterable, Identifiable {
         case .press:
             return "A firm, steady press, like the cane resting against something."
         case .dropOff:
-            return "The rumble fades to almost nothing, then a soft thud, like the tip dropping off a kerb."
+            return "The rumble fades to almost nothing, then a firm thud, like the tip dropping off a kerb."
         case .stepUp:
             return "A bump, like the tip riding up a step."
         case .headHeight:
@@ -45,7 +45,7 @@ enum HapticDemo: String, CaseIterable, Identifiable {
         case .classicTaps:
             return "The original Lidanav 1.0 feel: three taps that get a little faster."
         case .noDepth:
-            return "A long soft buzz that fades. Lidanav cannot see any depth."
+            return "A long, clear buzz that fades. Lidanav cannot see any depth."
         }
     }
 }
@@ -57,12 +57,12 @@ enum HapticDemo: String, CaseIterable, Identifiable {
 /// - a continuous buzz when something is very close,
 /// - a double buzz for a drop-off,
 /// - a quick triple tap for a head-height obstacle,
-/// - a long soft buzz every 2 seconds when there is no usable depth.
+/// - a long, clear buzz every 2 seconds when there is no usable depth.
 ///
 /// Cane style (1.1):
-/// - a low rolling rumble that changes with the surface,
+/// - a strong rolling rumble that changes with the surface,
 /// - a clack then a press on an obstacle,
-/// - a fall to silence then a soft thud for a drop-off,
+/// - a fall to silence then a firm thud for a drop-off,
 /// - a bump for a step up,
 /// - a crisp tap at each sweep end in two-point touch,
 /// - a distinct double pulse for head-height or overhangs.
@@ -166,7 +166,7 @@ final class HapticController {
     func confirm() {
         queue.async { [weak self] in
             guard let self else { return }
-            self.play(events: [self.transient(at: 0, intensity: 0.8, sharpness: 0.5)])
+            self.play(events: [self.transient(at: 0, intensity: 0.9, sharpness: 0.5)])
         }
     }
 
@@ -387,7 +387,7 @@ final class HapticController {
 
     private func playWarning() {
         var events = [CHHapticEvent(eventType: .hapticContinuous, parameters: [
-            CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.7),
+            CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.85),
             CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.0)
         ], relativeTime: 0, duration: 0.5)]
         if tonesEnabled { events.append(tone(at: 0, duration: 0.5, pitch: -1.0, volume: 0.4)) }
@@ -404,7 +404,7 @@ final class HapticController {
         case .none:
             break
         case .clack:
-            let intensity = 0.72 + 0.28 * h
+            let intensity = 0.85 + 0.15 * h
             let sharpness = 0.85 + 0.15 * h
             var events = [transient(at: 0, intensity: intensity, sharpness: sharpness)]
             events.append(CHHapticEvent(eventType: .hapticContinuous, parameters: [
@@ -414,8 +414,8 @@ final class HapticController {
             play(events: events)
         case .thud:
             let events = [CHHapticEvent(eventType: .hapticContinuous, parameters: [
-                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.5),
-                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.18)
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.75),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.22)
             ], relativeTime: 0, duration: 0.08)]
             let fade = CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: [
                 .init(relativeTime: 0, value: 1.0),
@@ -424,39 +424,39 @@ final class HapticController {
             play(events: events, curves: [fade])
         case .bump:
             play(events: [
-                transient(at: 0, intensity: 0.7, sharpness: 0.55),
-                transient(at: 0.04, intensity: 0.4, sharpness: 0.4)
+                transient(at: 0, intensity: 0.85, sharpness: 0.55),
+                transient(at: 0.04, intensity: 0.55, sharpness: 0.4)
             ])
         case .sweepTap:
-            play(events: [transient(at: 0, intensity: 0.78, sharpness: 0.72)])
+            play(events: [transient(at: 0, intensity: 0.90, sharpness: 0.80)])
         }
     }
 
     private func playDemoPattern(_ demo: HapticDemo) {
         switch demo {
         case .smoothFloor:
-            playSlidingPreview(intensity: 0.16, sharpness: 0.12, duration: 1.4, ticks: nil)
+            playSlidingPreview(intensity: 0.45, sharpness: 0.30, duration: 1.4, ticks: nil)
         case .roughGround:
-            playSlidingPreview(intensity: 0.28, sharpness: 0.62, duration: 1.4,
-                               ticks: (interval: 0.07, intensity: 0.45, sharpness: 0.75))
+            playSlidingPreview(intensity: 0.60, sharpness: 0.65, duration: 1.4,
+                               ticks: (interval: 0.07, intensity: 0.70, sharpness: 0.80))
         case .sweepTap:
             playCaneEvent(.sweepTap, hardness: 0.6)
         case .clack:
             playCaneEvent(.clack, hardness: 0.9)
             // A short press after the clack, so it matches a real contact.
             let press = [CHHapticEvent(eventType: .hapticContinuous, parameters: [
-                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.7),
-                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5)
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.85),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.65)
             ], relativeTime: 0.08, duration: 0.7)]
             play(events: press)
         case .press:
             play(events: [CHHapticEvent(eventType: .hapticContinuous, parameters: [
-                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.7),
-                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5)
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.85),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.65)
             ], relativeTime: 0, duration: 1.2)])
         case .dropOff:
             let rumble = CHHapticEvent(eventType: .hapticContinuous, parameters: [
-                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.22),
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.50),
                 CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.15)
             ], relativeTime: 0, duration: 0.35)
             let fade = CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: [
@@ -465,8 +465,8 @@ final class HapticController {
             ], relativeTime: 0)
             play(events: [rumble], curves: [fade])
             let thud = CHHapticEvent(eventType: .hapticContinuous, parameters: [
-                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.5),
-                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.18)
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.75),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.22)
             ], relativeTime: 0.42, duration: 0.08)
             let thudFade = CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: [
                 .init(relativeTime: 0, value: 1.0),
@@ -479,9 +479,9 @@ final class HapticController {
             playHeadDoublePulse()
         case .classicTaps:
             play(events: [
-                transient(at: 0, intensity: 0.4, sharpness: 0.4),
-                transient(at: 0.35, intensity: 0.6, sharpness: 0.55),
-                transient(at: 0.58, intensity: 0.85, sharpness: 0.8)
+                transient(at: 0, intensity: 0.60, sharpness: 0.55),
+                transient(at: 0.35, intensity: 0.78, sharpness: 0.70),
+                transient(at: 0.58, intensity: 0.95, sharpness: 0.90)
             ])
         case .noDepth:
             playWarning()

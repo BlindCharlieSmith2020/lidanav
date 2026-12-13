@@ -198,7 +198,7 @@ final class CaneFeelMapperTests: XCTestCase {
         XCTAssertNil(m.floorBaseline)
     }
 
-    func testLearnsTheFloorThenSlidesSoftly() {
+    func testLearnsTheFloorThenSlidesFirmly() {
         var m = CaneFeelMapper()
         let t = settle(&m)
         XCTAssertEqual(m.floorBaseline!, Self.floorBelow, accuracy: 0.005)
@@ -206,9 +206,10 @@ final class CaneFeelMapperTests: XCTestCase {
         XCTAssertEqual(s.contact, .sliding)
         XCTAssertEqual(s.event, .none)
         if case let .sliding(intensity, sharpness, ticks, _) = s.surface {
-            XCTAssertGreaterThan(intensity, 0.05)
-            XCTAssertLessThan(intensity, 0.3)
-            XCTAssertLessThan(sharpness, 0.25)
+            XCTAssertGreaterThan(intensity, 0.3, "constant contact must be unmistakable while walking")
+            XCTAssertLessThan(intensity, 0.55)
+            XCTAssertGreaterThan(sharpness, 0.25)
+            XCTAssertLessThan(sharpness, 0.45)
             XCTAssertNil(ticks)
         } else {
             XCTFail("expected sliding, got \(s.surface)")
@@ -220,10 +221,10 @@ final class CaneFeelMapperTests: XCTestCase {
         let t = settle(&m, roughness: 0.85)
         let s = m.update(sample: tip(1.2, roughness: 0.85), yawRateDegreesPerSecond: 0, now: t)
         if case let .sliding(intensity, sharpness, ticks, tickI) = s.surface {
-            XCTAssertGreaterThan(sharpness, 0.4)
-            XCTAssertGreaterThan(intensity, 0.15)
+            XCTAssertGreaterThan(sharpness, 0.6)
+            XCTAssertGreaterThan(intensity, 0.45)
             XCTAssertNotNil(ticks)
-            XCTAssertGreaterThan(tickI, 0.2)
+            XCTAssertGreaterThan(tickI, 0.45)
         } else {
             XCTFail("expected sliding, got \(s.surface)")
         }
@@ -238,8 +239,8 @@ final class CaneFeelMapperTests: XCTestCase {
         XCTAssertEqual(hit.contact, .obstacle)
         XCTAssertEqual(hit.event, .clack)
         if case let .pressing(intensity, sharpness) = hit.surface {
-            XCTAssertGreaterThan(intensity, 0.6)
-            XCTAssertGreaterThan(sharpness, 0.5)
+            XCTAssertGreaterThan(intensity, 0.85)
+            XCTAssertGreaterThan(sharpness, 0.8)
         } else {
             XCTFail("expected pressing, got \(hit.surface)")
         }

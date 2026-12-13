@@ -564,9 +564,9 @@ final class DualSenseHaptics {
             switch demo {
             case .smoothFloor:
                 // Sweeps from the left handle across to the right, so the panning can be felt.
-                self.sweepDemo(.sliding(intensity: 0.16, sharpness: 0.12, tickInterval: nil, tickIntensity: 0), roughness: 0)
+                self.sweepDemo(.sliding(intensity: 0.45, sharpness: 0.30, tickInterval: nil, tickIntensity: 0), roughness: 0)
             case .roughGround:
-                self.sweepDemo(.sliding(intensity: 0.28, sharpness: 0.62, tickInterval: 0.07, tickIntensity: 0.45), roughness: 0.8)
+                self.sweepDemo(.sliding(intensity: 0.60, sharpness: 0.65, tickInterval: 0.07, tickIntensity: 0.70), roughness: 0.8)
             case .sweepTap:
                 self.play(planner.pulses(for: .sweepTap, hardness: 0.6, pan: -0.9))
                 self.queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -580,7 +580,7 @@ final class DualSenseHaptics {
                 self.pressDemo(seconds: 1.2, pan: 0)
             case .dropOff:
                 self.play([PadPulse(kind: .continuous, locality: .bothHandles, time: 0, duration: 0.35,
-                                    intensity: min(1, 0.22 * planner.intensity), sharpness: 0.15, endIntensity: 0, endSharpness: 0.05)]
+                                    intensity: min(1, 0.50 * planner.intensity), sharpness: 0.15, endIntensity: 0, endSharpness: 0.05)]
                           + planner.pulses(for: .thud, hardness: 0.5, pan: 0).map { var p = $0; p.time += 0.42; return p })
                 self.showTrigger(.vibration(start: 0, amplitude: 0.7, frequency: 0.45), seconds: 0.9, after: 0.42)
             case .stepUp:
@@ -589,7 +589,7 @@ final class DualSenseHaptics {
             case .headHeight:
                 self.play(planner.headAlert())
             case .classicTaps:
-                let cues = [(0.0, 0.4, 0.4), (0.35, 0.6, 0.55), (0.58, 0.85, 0.8)]
+                let cues = [(0.0, 0.6, 0.55), (0.35, 0.78, 0.7), (0.58, 0.95, 0.9)]
                 self.play(cues.map { PadPulse(kind: .transient, locality: .bothHandles, time: $0.0,
                                               intensity: min(1, Float($0.1) * planner.intensity), sharpness: Float($0.2)) })
             case .noDepth:
@@ -643,7 +643,7 @@ final class DualSenseHaptics {
         s.style = .cane
         s.pan = pan
         s.closeness = 1
-        s.cane = CaneHapticState(surface: .pressing(intensity: 0.7, sharpness: 0.5), contact: .obstacle, hardness: 0.9)
+        s.cane = CaneHapticState(surface: .pressing(intensity: 0.85, sharpness: 0.65), contact: .obstacle, hardness: 0.9)
         queue.asyncAfter(deadline: .now() + 0.08) { [weak self] in
             guard let self, self.running else { return }
             self.state = s

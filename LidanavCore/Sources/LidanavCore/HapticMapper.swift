@@ -66,8 +66,8 @@ public struct HapticMapper: Equatable, Sendable {
         let c = closeness(for: distance)
         let shaped = pow(Double(c), curve)
         let interval = slowestInterval + (fastestInterval - slowestInterval) * shaped
-        let intensity = (0.35 + 0.65 * c) * strength
-        let sharpness = 0.35 + 0.55 * c
+        let intensity = (0.58 + 0.42 * c) * strength
+        let sharpness = 0.55 + 0.40 * c
         let near = min(continuousBelow, range * 0.5)
         return HapticCue(interval: interval, intensity: min(1, intensity), sharpness: min(1, sharpness),
                          continuous: distance <= near, closeness: c)
