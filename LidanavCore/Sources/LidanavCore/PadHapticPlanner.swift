@@ -249,7 +249,7 @@ public struct PadPlanner: Equatable, Sendable {
         case .none:
             return []
         case .clack:
-            let i = 0.72 + 0.28 * h
+            let i = 0.85 + 0.15 * h
             let s = 0.85 + 0.15 * h
             var out = [
                 pulse(.transient, side, i, s),
@@ -269,22 +269,22 @@ public struct PadPlanner: Equatable, Sendable {
         case .thud:
             // A drop-off: a heavy landing on both handles, then a softer aftershock. Falling, so no side.
             return [
-                pulse(.transient, .bothHandles, 0.85, 0.2),
-                pulse(.continuous, .bothHandles, at: 0, for: 0.12, 0.9, 0.12, to: 0.15, 0.05),
-                pulse(.continuous, .bothHandles, at: 0.2, for: 0.08, 0.45, 0.15, to: 0.08, 0.05)
+                pulse(.transient, .bothHandles, 0.95, 0.2),
+                pulse(.continuous, .bothHandles, at: 0, for: 0.12, 1.0, 0.12, to: 0.15, 0.05),
+                pulse(.continuous, .bothHandles, at: 0.2, for: 0.08, 0.55, 0.15, to: 0.08, 0.05)
             ]
         case .bump:
             // A step up: a light tap then a firmer one, rising, the opposite of the falling thud.
             return [
-                pulse(.transient, side, 0.45, 0.3),
-                pulse(.transient, side, at: 0.05, 0.75, 0.6),
-                pulse(.continuous, side, at: 0.05, for: 0.05, 0.35, 0.5, to: 0, 0.4)
+                pulse(.transient, side, 0.60, 0.3),
+                pulse(.transient, side, at: 0.05, 0.90, 0.6),
+                pulse(.continuous, side, at: 0.05, for: 0.05, 0.50, 0.5, to: 0, 0.4)
             ]
         case .sweepTap:
             // Two-point touch: the tap lands on the side where the sweep turned round.
             return [
-                pulse(.transient, side, 0.78, 0.72),
-                pulse(.continuous, side, at: 0.01, for: 0.03, 0.3, 0.3, to: 0, 0.2)
+                pulse(.transient, side, 0.90, 0.80),
+                pulse(.continuous, side, at: 0.01, for: 0.03, 0.45, 0.3, to: 0, 0.2)
             ]
         }
     }
@@ -296,14 +296,14 @@ public struct PadPlanner: Equatable, Sendable {
          pulse(.transient, .bothHandles, at: 0.20, 0.6, 0.8)]
     }
 
-    /// No depth: a long soft rumble that fades.
+    /// No depth: a long, clear rumble that fades.
     public func warning() -> [PadPulse] {
-        [pulse(.continuous, .bothHandles, at: 0, for: 0.5, 0.7, 0, to: 0.14, 0)]
+        [pulse(.continuous, .bothHandles, at: 0, for: 0.5, 0.85, 0, to: 0.17, 0)]
     }
 
     /// Start, stop and mode confirmation.
     public func confirm() -> [PadPulse] {
-        [pulse(.transient, .bothHandles, 0.8, 0.5)]
+        [pulse(.transient, .bothHandles, 0.9, 0.5)]
     }
 
     public func classicTap(_ cue: HapticCue) -> [PadPulse] {

@@ -55,10 +55,10 @@ Steps and drop-offs are judged against your calibrated floor. The floor Lidanav 
 
 The virtual tip, one cane length ahead (Settings, Cane length, tip distance, 0.9 to 1.7 metres), now feels what it slides over, like a real cane tip.
 
-- Ridges and thresholds: a crisp tick then a short low knock when the tip rides up onto something a little higher, such as a door threshold, a mat edge or a lip. A knock then a tick when it comes down off one. A single light tick when the surface changes without a height change, for example carpet to tiles. Bigger changes are still a step up (da-dum) or a drop-off (fall and thud), and those always win.
+- Ridges and thresholds: a crisp tick then a short low knock when the tip rides up onto something a little higher, such as a door threshold, a mat edge or a lip. A knock then a tick when it comes down off one. A single clear tick when the surface changes without a height change, for example carpet to tiles. Bigger changes are still a step up (da-dum) or a drop-off (fall and thud), and those always win.
 - Planks and decking: when you sweep across the planks you feel a click for each gap, faster when you sweep faster or the planks are narrower. When you sweep along the planks you feel a smooth continuous buzz instead. Walking forward over planks that run left to right also clicks. The plank direction is fixed to the room, so it stays right while you sweep.
 - Tiles and pavers: a smooth, hard glide with a click at each grout line, both ways.
-- Textures: smooth hard floors glide lightly; carpet and rugs are a soft, dull, fuzzy rumble; gritty concrete and asphalt crackle finely; grass and gravel are soft and uneven with sparse bumps.
+- Textures: smooth hard floors glide clearly; carpet and rugs are a strong, dull, fuzzy rumble; gritty concrete and asphalt crackle finely; grass and gravel are strong and uneven with sparse bumps.
 - On the DualSense the ticks and clicks come through the handle on the side of your sweep.
 
 Settings, Surface feel: Surface textures, Ridges and thresholds, Ridge sensitivity, Plank and grout rhythm, Use the camera image too, and Speak surface names (off by default). Texture strength under Cane feel sets how strong all of these are.
@@ -108,7 +108,7 @@ If the controller disconnects, goes flat or its vibration stops, Lidanav says "D
 - Drop-off: the rumble stops, then a heavy thud in both handles, then a softer aftershock. It feels like a fall, and it is not a rising bump.
 - Two-point touch tap: a crisp tap in the handle on the side where your sweep turned round.
 - Head-height: left handle, then right handle, then both. Nothing else feels like it.
-- No depth: a long soft fade in both handles.
+- No depth: a long, clear fade in both handles.
 - Classic style: the same taps and buzzes as before, in both handles.
 
 ### Adaptive triggers
@@ -145,7 +145,7 @@ Drop-off detection
 ### Cane style (default in 1.1)
 
 Smooth floor
-: A soft, fine, low rumble, like the tip rolling or sliding on a smooth floor. This is constant-contact technique.
+: A clear, fine rumble, like the tip rolling or sliding on a smooth floor. This is constant-contact technique.
 
 Rough ground, grass or gravel
 : A grainier rumble with little ticks. The ticks get stronger as the surface looks rougher, from the LiDAR depth variation around the tip, and from the scene mesh when it is available.
@@ -157,7 +157,7 @@ Obstacle clack
 : A sharp, strong clack when the virtual tip hits something, then a firm, steady press while the cane is resting on it. A harder-looking surface, such as a wall facing the cane, makes a stronger clack.
 
 Drop-off
-: The rumble fades to almost nothing, as if the tip has fallen, then a soft thud. This is a kerb, a step down or a hole.
+: The rumble fades to almost nothing, as if the tip has fallen, then a firm thud. This is a kerb, a step down or a hole.
 
 Step up
 : A bump, like the tip riding up a step or kerb.
@@ -169,12 +169,12 @@ Head-height warning
 : A distinct double pulse, separate from the cane feel, because a cane cannot feel overhangs, branches or open truck doors. You can turn this off in Settings.
 
 No depth
-: A long soft buzz that fades, every 2 seconds, when Lidanav cannot see any depth and the tip is not already on a surface.
+: A long, clear buzz that fades, every 2 seconds, when Lidanav cannot see any depth and the tip is not already on a surface.
 
 ### Classic style (Lidanav 1.0)
 
 Cane taps
-: Single taps in a steady rhythm while something is in range. Far away gives slow, soft taps, about one a second. Close gives fast, hard, crisp taps, up to about 14 a second.
+: Single taps in a steady rhythm while something is in range. Far away gives slow, firm taps, about one a second. Close gives fast, hard, crisp taps, up to about 14 a second.
 
 Continuous buzz
 : Something is very close, about 35 centimetres or less. Stop.
@@ -185,7 +185,7 @@ Double buzz
 Triple tap
 : Three quick, sharp taps: something at head height, such as a branch, sign or open truck door, that is closer than what is straight ahead. Only when the phone is held upright. You can turn this off in Settings.
 
-Long soft buzz
+Long clear buzz
 : A half-second buzz that fades, every 2 seconds. No usable depth, so Lidanav can't see. This happens when pointing at the sky or very far away, in strong sunlight, or when the camera is covered.
 
 ## Settings

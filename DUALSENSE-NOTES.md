@@ -24,7 +24,7 @@ Only Apple's public GameController and Core Haptics frameworks are used.
 | Step up | Two rising taps on the sweep side. R2 clicks (weapon mode) for 0.35 seconds |
 | Sweep tap | Transient on the side where the sweep reversed |
 | Head height | Left, right, both |
-| No depth | Long soft fade on both |
+| No depth | Long, clear fade on both |
 | Distance to obstacle | R2 resistance 0.15 to 1.0, light bar green to red |
 
 Direction comes from `SweepTracker`, which follows the phone's yaw rate and relaxes to the middle. The phone can't tell which way is straight ahead, so "left" means left of where you have been sweeping. The cane tip is always along the camera's direction, so an obstacle off to the side of the phone's heading can't be told apart.

@@ -20,25 +20,25 @@ public struct SurfaceFeelProfile: Equatable, Sendable {
     public static func profile(for kind: SurfaceKind) -> SurfaceFeelProfile {
         switch kind {
         case .unknown:
-            return SurfaceFeelProfile(intensity: 0.14, sharpness: 0.15, tickInterval: nil, tickIntensity: 0, irregularity: 0, pad: .smooth)
+            return SurfaceFeelProfile(intensity: 0.50, sharpness: 0.30, tickInterval: nil, tickIntensity: 0, irregularity: 0, pad: .smooth)
         case .smooth:
-            // Glassy and light: the tip glides.
-            return SurfaceFeelProfile(intensity: 0.10, sharpness: 0.32, tickInterval: nil, tickIntensity: 0, irregularity: 0, pad: .smooth)
+            // Glassy and clear: the tip glides, but the contact is unmistakable.
+            return SurfaceFeelProfile(intensity: 0.42, sharpness: 0.38, tickInterval: nil, tickIntensity: 0, irregularity: 0, pad: .smooth)
         case .carpet:
-            // Soft and fuzzy: a dull, slightly fuller rumble with no ticks.
-            return SurfaceFeelProfile(intensity: 0.22, sharpness: 0.04, tickInterval: nil, tickIntensity: 0, irregularity: 0, pad: .carpet)
+            // Fuzzy and full: a dull, strong rumble with no ticks.
+            return SurfaceFeelProfile(intensity: 0.62, sharpness: 0.12, tickInterval: nil, tickIntensity: 0, irregularity: 0, pad: .carpet)
         case .gritty:
             // Fine, dense grit.
-            return SurfaceFeelProfile(intensity: 0.20, sharpness: 0.62, tickInterval: 0.045, tickIntensity: 0.28, irregularity: 0.7, pad: .gravel)
+            return SurfaceFeelProfile(intensity: 0.58, sharpness: 0.72, tickInterval: 0.045, tickIntensity: 0.60, irregularity: 0.7, pad: .gravel)
         case .rough:
-            // Soft and uneven, with sparse irregular bumps.
-            return SurfaceFeelProfile(intensity: 0.24, sharpness: 0.14, tickInterval: 0.12, tickIntensity: 0.32, irregularity: 0.9, pad: .grass)
+            // Strong and uneven, with sparse irregular bumps.
+            return SurfaceFeelProfile(intensity: 0.68, sharpness: 0.28, tickInterval: 0.12, tickIntensity: 0.75, irregularity: 0.9, pad: .grass)
         case .planks:
             // Smooth wood; the gaps come from the groove clicks.
-            return SurfaceFeelProfile(intensity: 0.13, sharpness: 0.26, tickInterval: nil, tickIntensity: 0, irregularity: 0, pad: .smooth)
+            return SurfaceFeelProfile(intensity: 0.46, sharpness: 0.34, tickInterval: nil, tickIntensity: 0, irregularity: 0, pad: .smooth)
         case .grid:
             // Hard and smooth between grout lines.
-            return SurfaceFeelProfile(intensity: 0.11, sharpness: 0.40, tickInterval: nil, tickIntensity: 0, irregularity: 0, pad: .smooth)
+            return SurfaceFeelProfile(intensity: 0.44, sharpness: 0.48, tickInterval: nil, tickIntensity: 0, irregularity: 0, pad: .smooth)
         }
     }
 
@@ -58,15 +58,15 @@ public enum TexturePulses {
         let s = max(0.25, min(1, strength))
         switch kind {
         case .up:
-            return [PadPulse(kind: .transient, locality: locality, time: 0, intensity: 0.8 * s, sharpness: 0.95),
-                    PadPulse(kind: .continuous, locality: locality, time: 0.018, duration: 0.03, intensity: 0.45 * s, sharpness: 0.2,
+            return [PadPulse(kind: .transient, locality: locality, time: 0, intensity: 0.95 * s, sharpness: 0.95),
+                    PadPulse(kind: .continuous, locality: locality, time: 0.018, duration: 0.03, intensity: 0.60 * s, sharpness: 0.2,
                              endIntensity: 0.05, endSharpness: 0.1)]
         case .down:
-            return [PadPulse(kind: .continuous, locality: locality, time: 0, duration: 0.03, intensity: 0.45 * s, sharpness: 0.2,
+            return [PadPulse(kind: .continuous, locality: locality, time: 0, duration: 0.03, intensity: 0.60 * s, sharpness: 0.2,
                              endIntensity: 0.05, endSharpness: 0.1),
-                    PadPulse(kind: .transient, locality: locality, time: 0.035, intensity: 0.7 * s, sharpness: 0.9)]
+                    PadPulse(kind: .transient, locality: locality, time: 0.035, intensity: 0.85 * s, sharpness: 0.9)]
         case .edge:
-            return [PadPulse(kind: .transient, locality: locality, time: 0, intensity: 0.55 * s, sharpness: 0.75)]
+            return [PadPulse(kind: .transient, locality: locality, time: 0, intensity: 0.75 * s, sharpness: 0.75)]
         }
     }
 
@@ -99,16 +99,16 @@ public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
 
     public var detail: String {
         switch self {
-        case .smooth: return "A light, glassy glide with no ticks."
-        case .carpet: return "A soft, dull, fuzzy rumble."
+        case .smooth: return "A clear, glassy glide with no ticks."
+        case .carpet: return "A strong, dull, fuzzy rumble."
         case .gritty: return "A crisp rumble with fine, dense, uneven grit."
-        case .rough: return "A soft, uneven rumble with sparse bumps."
+        case .rough: return "A strong, uneven rumble with sparse bumps."
         case .tiles: return "A smooth glide with a click at each grout line, both ways."
         case .planksAcross: return "Rhythmic clicks, one per plank gap. Faster when you sweep faster or the planks are narrower."
         case .planksAlong: return "A smooth, continuous buzz, with no clicks."
         case .ridgeUp: return "A crisp tick, then a short low knock."
         case .ridgeDown: return "A short low knock, then a tick."
-        case .surfaceEdge: return "A single light tick, for example carpet to tiles."
+        case .surfaceEdge: return "A single clear tick, for example carpet to tiles."
         }
     }
 
@@ -152,7 +152,7 @@ public enum TexturePreview: String, CaseIterable, Identifiable, Sendable {
                 // Sweep speed follows a sine: slow at the ends, fastest in the middle.
                 let speed = abs(sin(t / TexturePreview.duration * 2 * .pi))
                 if clicker.update(rate: rateAtPeak * speed, dt: dt) {
-                    out.append(TexturePulses.groove(intensity: 0.55 * min(1, k), sharpness: sharpness, locality: side(t)))
+                    out.append(TexturePulses.groove(intensity: 0.85 * min(1, k), sharpness: sharpness, locality: side(t)))
                     out[out.count - 1].time = t
                 }
                 t += dt

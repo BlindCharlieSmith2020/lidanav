@@ -26,7 +26,7 @@ public struct CaneHapticState: Equatable, Sendable {
     public enum Surface: Equatable, Sendable {
         /// No continuous vibration.
         case silence
-        /// Low rolling rumble, with optional roughness ticks.
+        /// Strong rolling rumble, with optional roughness ticks.
         case sliding(intensity: Float, sharpness: Float, tickInterval: Double?, tickIntensity: Float)
         /// A firm sustained press, like the cane resting on an obstacle.
         case pressing(intensity: Float, sharpness: Float)
@@ -237,7 +237,7 @@ public struct CaneFeelMapper: Sendable {
                 let feel = GrainFeel.compute(grain: grain, motion: motion)
                 let t = calibration.textureStrength * strength
                 texture.grooveRate = feel.clickRate
-                texture.grooveIntensity = min(1, (0.25 + 0.45 * min(1, grain.score * 1.5)) * t)
+                texture.grooveIntensity = min(1, (0.55 + 0.40 * min(1, grain.score * 1.5)) * t)
                 texture.grooveSharpness = tracker.kind == .grid ? 0.7 : 0.9
                 texture.alongBuzz = feel.alongBuzz
             }
@@ -465,13 +465,13 @@ public struct CaneFeelMapper: Sendable {
     public func sliding(roughness: Float) -> CaneHapticState.Surface {
         let t = calibration.textureStrength * strength
         let r = min(1, max(0, roughness))
-        let intensity = (0.12 + 0.20 * r) * t
-        let sharpness = 0.08 + 0.58 * r
+        let intensity = (0.45 + 0.35 * r) * t
+        let sharpness = 0.28 + 0.52 * r
         var tickInterval: Double? = nil
         var tickIntensity: Float = 0
         if r > 0.22, t > 0.05 {
             tickInterval = 0.15 - 0.09 * Double(r)
-            tickIntensity = (0.18 + 0.50 * r) * t
+            tickIntensity = (0.45 + 0.45 * r) * t
         }
         return .sliding(intensity: min(1, intensity), sharpness: min(1, sharpness),
                         tickInterval: tickInterval, tickIntensity: min(1, tickIntensity))
@@ -479,8 +479,8 @@ public struct CaneFeelMapper: Sendable {
 
     public func pressing(hardness: Float) -> CaneHapticState.Surface {
         let h = min(1, max(0, hardness))
-        let intensity = (0.48 + 0.42 * h) * strength
-        let sharpness = 0.32 + 0.45 * h
+        let intensity = (0.68 + 0.32 * h) * strength
+        let sharpness = 0.45 + 0.45 * h
         return .pressing(intensity: min(1, intensity), sharpness: min(1, sharpness))
     }
 }

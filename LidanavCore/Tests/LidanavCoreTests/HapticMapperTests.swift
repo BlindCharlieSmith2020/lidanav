@@ -53,6 +53,14 @@ final class HapticMapperTests: XCTestCase {
         XCTAssertTrue(m.cue(for: 0.2).continuous)
     }
 
+    func testEvenDistantClassicTapsAreFirm() {
+        let far = HapticMapper(range: 3).cue(for: 2.99)
+        XCTAssertGreaterThanOrEqual(far.intensity, 0.55, "tap rate carries distance; a distant tap still has to be felt")
+        XCTAssertGreaterThanOrEqual(far.sharpness, 0.5)
+        let near = HapticMapper(range: 3).cue(for: 0.3)
+        XCTAssertEqual(near.intensity, 1, accuracy: 0.001)
+    }
+
     func testStrengthScalesIntensity() {
         let full = HapticMapper(range: 3, strength: 1).cue(for: 1)
         let soft = HapticMapper(range: 3, strength: 0.5).cue(for: 1)
